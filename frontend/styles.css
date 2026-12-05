@@ -319,3 +319,13 @@ svg.score text { font-family: var(--display); font-size: 16px; font-weight: 700;
 .sugg li { padding: 8px 10px; border-radius: 7px; cursor: pointer; font-size: 0.92rem; }
 .sugg li:hover, .sugg li.on { background: var(--primary-soft); }
 .sugg li.add { color: var(--primary); font-weight: 600; }
+
+/* schedule picker */
+.sched .lbl { font-weight: 600; font-size: 0.92rem; }
+.seg2 { display: grid; gap: 6px; margin-top: 4px; }
+.seg2 label, .check { display: flex; gap: 8px; align-items: flex-start; font-size: 0.92rem; cursor: pointer; }
+.seg2 input, .check input { margin-top: 3px; accent-color: var(--primary); }
+.check { color: var(--muted); margin-top: 4px; }
+.days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.day { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 12px; font-size: 0.86rem; cursor: pointer; min-width: 48px; }
+.day[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }

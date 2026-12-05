@@ -55,7 +55,7 @@
     const y = (v) => m.t + ih - (v / maxV) * ih;
 
     const svg = el("svg", { width: W, height: H, role: "img", "aria-label": opts.aria || "Line chart" }, container);
-    const ticks = [5, 4, 3].find((k) => Number.isInteger(maxV / k) || Number.isInteger((maxV / k) / 1000)) || 4;
+    const ticks = maxV <= 4 ? Math.max(1, maxV) : [5, 4, 3].find((k) => Number.isInteger(maxV / k) || Number.isInteger((maxV / k) / 1000)) || 4;
     for (let i = 0; i <= ticks; i++) {
       const v = (maxV / ticks) * i;
       el("line", { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), class: i === 0 ? "axis" : "grid" }, svg);
@@ -77,11 +77,15 @@
       el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
       const last = s.values[n - 1];
       el("circle", { cx: x(n - 1), cy: y(last), r: 4, fill: s.color, stroke: css("--card"), "stroke-width": 2 }, svg);
-      if (opts.directLabels) {
-        const t = el("text", { x: x(n - 1) + 10, y: y(last) + 4, class: "direct" }, svg);
-        t.textContent = s.name;
-      }
     });
+    if (opts.directLabels) {
+      // end labels: sort by height and push apart so they never overlap
+      const labels = opts.series.map((s) => ({ name: s.name, y: y(s.values[n - 1]) + 4 })).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 14) labels[i].y = labels[i - 1].y + 14;
+      const overflow = labels.length ? labels[labels.length - 1].y - (m.t + ih + 4) : 0;
+      if (overflow > 0) labels.forEach((l) => (l.y -= overflow));
+      labels.forEach((l) => { const t = el("text", { x: x(n - 1) + 10, y: l.y, class: "direct" }, svg); t.textContent = l.name; });
+    }
     if (opts.budget) {
       el("line", { x1: m.l, x2: m.l + iw, y1: y(opts.budget), y2: y(opts.budget), class: "ref" }, svg);
       const t = el("text", { x: m.l + iw, y: y(opts.budget) + 14, "text-anchor": "end", class: "tick" }, svg);

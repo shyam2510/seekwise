@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import date, datetime
@@ -108,6 +109,13 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
         for k in DEFAULT_PREFERENCES:
             if k in body:
                 prefs[k] = body[k]
+        if "run_days" in body:
+            prefs["run_days"] = [d for d in pipeline.DAYS if d in (body["run_days"] or [])]
+        for k in ("schedule_enabled", "notify"):
+            if k in body:
+                prefs[k] = bool(body[k])
+        if prefs.get("run_time") and not re.match(r"^\d{2}:\d{2}$", str(prefs["run_time"])):
+            raise ValueError("Run time must look like 07:30")
         for k in ("roles", "cities", "blacklist", "company_types"):
             if isinstance(prefs.get(k), str):
                 prefs[k] = [x.strip() for x in prefs[k].split(",") if x.strip()]
@@ -316,7 +324,7 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
                 last = db.get_setting("last_run") or ""
                 now = datetime.now()
                 has_profile = db.one("SELECT 1 FROM profile_facts WHERE active=1 LIMIT 1")
-                if has_profile and now.strftime("%H:%M") >= prefs["run_time"] and last[:10] != now.date().isoformat() and not pipeline.status["running"]:
+                if has_profile and pipeline.is_due(prefs, last, now) and not pipeline.status["running"]:
                     res = pipeline.run(db, ai, "scheduled", transport=http_transport)
                     if (db.get_setting("sources") or {}).get("email", {}).get("enabled"):
                         _safe_email_scan()

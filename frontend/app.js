@@ -157,7 +157,7 @@
           <h2>${remaining ? `${remaining} more ${remaining === 1 ? "pick" : "picks"} to review today` : "Today's goal is done"}</h2>
           <p class="hint">Your goal: ${goalLine}. Change it in Settings.</p>
           <ul>
-            <li>Last run <b>${esc(T.lastRun)}</b>, next run <b>${esc(T.nextRun)}</b></li>
+            <li>Last run <b>${esc(T.lastRun)}</b>. ${T.scheduled ? `Next automatic run <b>${esc(T.nextRun)}</b>` : `Automatic runs are off. <a href="#/settings">Set a schedule</a>`}</li>
             <li><b>${T.ready} ${T.ready === 1 ? "application" : "applications"}</b> ready and waiting for you to press Submit</li>
             <li><b>${T.openQuestions} ${T.openQuestions === 1 ? "question" : "questions"}</b> about your resume ${T.openQuestions === 1 ? "needs" : "need"} your answer</li>
           </ul>
@@ -179,7 +179,7 @@
 
       <section class="card span-4"><div class="card-head"><h2>Match quality</h2><p>Jobs by score</p></div><div class="chart" id="scores"></div></section>
       <section class="card span-4"><div class="card-head"><h2>Where the matches are</h2><p>After your filter</p></div><div id="cities"></div></section>
-      <section class="card span-4"><div class="card-head"><h2>What you said vs what you do</h2></div><div id="stack"></div>
+      <section class="card span-4"><div class="card-head"><h2>Your goal and your applications</h2></div><div id="stack"></div>
         <p class="hint" style="margin-top:12px">Counted by Python from your applications. The AI is only asked to word the suggestion.</p></section>
 
       <section class="card span-6"><div class="card-head"><h2>Skills your matches ask for</h2><p>Share of strong matches</p></div><div id="skills"></div></section>
@@ -667,6 +667,39 @@
     });
   }
 
+
+  // ---------- schedule (shared by setup and Settings) ----------
+  const DAY_KEYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  function scheduleBlock(P_) {
+    const on = !!P_.schedule_enabled, days = P_.run_days || ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return `<div class="sched">
+      <div class="field"><span class="lbl">When should I look for jobs?</span>
+        <div class="seg2" role="radiogroup" aria-label="When to run">
+          <label><input type="radio" name="schedMode" value="manual" ${on ? "" : "checked"}> Only when I press Run the agent now</label>
+          <label><input type="radio" name="schedMode" value="auto" ${on ? "checked" : ""}> Automatically on a schedule</label>
+        </div></div>
+      <div class="sched-auto" ${on ? "" : "hidden"}>
+        <div class="field"><span class="lbl">On these days</span><div class="days" role="group" aria-label="Days">${DAY_KEYS.map((d) => `<button type="button" class="day" data-day="${d}" aria-pressed="${days.includes(d)}">${d}</button>`).join("")}</div></div>
+        <div class="field" style="max-width:200px"><label for="schedTime">At</label><input id="schedTime" type="time" value="${esc(P_.run_time || "07:30")}"></div>
+        <p class="hint" style="margin-top:-6px">Runs only while the Seekwise window is open. If your laptop is off at that time, it runs as soon as you open Seekwise that day.</p>
+      </div>
+      <label class="check"><input type="checkbox" id="notifyOn" ${P_.notify ? "checked" : ""}> Show a desktop notification when a run finishes with new strong matches (while the dashboard is open in your browser)</label>
+    </div>`;
+  }
+  function bindSchedule(root) {
+    $$('input[name="schedMode"]', root).forEach((r) => r.addEventListener("change", () => { $(".sched-auto", root).hidden = !$('input[name="schedMode"][value="auto"]', root).checked; }));
+    $$(".day", root).forEach((b) => b.addEventListener("click", () => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true")));
+  }
+  function readSchedule(root) {
+    const auto = $('input[name="schedMode"][value="auto"]', root).checked;
+    const days = $$(".day", root).filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.day);
+    return { schedule_enabled: auto && days.length > 0, run_days: days, run_time: $("#schedTime", root).value || "07:30", notify: $("#notifyOn", root).checked };
+  }
+  async function askNotify(wanted) {
+    if (!wanted || !("Notification" in window) || Notification.permission === "granted") return;
+    try { await Notification.requestPermission(); } catch { }
+  }
+
   // ---------- settings ----------
   const providers = [
     { id: "demo", name: "Demo mode", note: "No AI, rule-based, free" },
@@ -715,15 +748,15 @@
         </section>
 
         <section class="card span-5">
-          <h2>Daily goal and budget</h2>
+          <h2>Daily goal, schedule and budget</h2>
           <div class="field" style="margin-top:12px"><label for="mode">Each day, I want to</label>
             <select id="mode"><option value="pick">review a set number of picks</option><option value="apply">apply to a set number of jobs</option><option value="exceptional">only hear about exceptional matches (85+)</option></select></div>
           <div class="row2">
             <div class="field"><label for="n">How many</label><input id="n" type="number" min="1" max="50" value="${Pr.goal_target}"></div>
             <div class="field"><label for="b">Daily token budget</label><input id="b" type="number" step="5000" min="0" value="${A.daily_token_budget}"></div>
-            <div class="field"><label for="run">Run the agent at</label><input id="run" type="time" value="${esc(Pr.run_time)}"></div>
             <div class="field"><label for="ms">Strong match from score</label><input id="ms" type="number" min="40" max="95" value="${Pr.min_score}"></div>
           </div>
+          <div id="schedSettings">${scheduleBlock(Pr)}</div>
           <button class="btn btn-primary" id="saveGoal">Save</button>
         </section>
 
@@ -779,6 +812,7 @@
 
     $("#mode").value = Pr.goal_mode; $("#cty").value = Pr.country || "in";
     mountTags(v);
+    bindSchedule($("#schedSettings"));
     $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(prov, A); }));
     $("#saveAi").addEventListener("click", async () => {
       const body = { provider: prov, price_in_per_mtok_usd: +$("#pin").value || 0, price_out_per_mtok_usd: +$("#pout").value || 0 };
@@ -791,7 +825,11 @@
     $("#test").addEventListener("click", async (e) => { e.target.disabled = true; await act(() => api("POST", "/api/settings/ai/test")); e.target.disabled = false; });
     $("#saveGoal").addEventListener("click", async () => {
       await act(() => api("POST", "/api/settings/ai", { daily_token_budget: +$("#b").value || 0 }));
-      const r = await act(() => api("POST", "/api/preferences", { goal_mode: $("#mode").value, goal_target: $("#n").value, run_time: $("#run").value || "07:30", min_score: $("#ms").value }), "Saved");
+      const sc = readSchedule($("#schedSettings"));
+      if ($('#schedSettings input[name="schedMode"][value="auto"]').checked && !sc.run_days.length) { toast("Pick at least one day"); return; }
+      await askNotify(sc.notify);
+      const r = await act(() => api("POST", "/api/preferences", { goal_mode: $("#mode").value, goal_target: $("#n").value, min_score: $("#ms").value, ...sc }),
+        sc.schedule_enabled ? `Saved. I'll run on ${sc.run_days.join(", ")} at ${sc.run_time}.` : "Saved. I'll run only when you press Run the agent now.");
       if (r) refresh();
     });
     $("#savePrefs").addEventListener("click", async () => {
@@ -838,12 +876,12 @@
   }
 
   // ---------- first-time setup ----------
-  const steps = ["About you", "What you want", "Your AI", "Email (optional)", "Daily goal"];
+  const steps = ["About you", "What you want", "Your AI", "Email (optional)", "Daily plan"];
   const setupState = { profile: null, prefs: null, ai: null, goal: "pick" };
   async function setup(v) {
     const s = ui.setupStep;
     const my = routeSeq;
-    if (LIVE && s === 1 && !setupState.prefs) { try { setupState.prefs = await api("GET", "/api/preferences"); } catch { setupState.prefs = {}; } }
+    if (LIVE && (s === 1 || s === 4) && !setupState.prefs) { try { setupState.prefs = await api("GET", "/api/preferences"); } catch { setupState.prefs = {}; } }
     if (LIVE && s === 2 && !setupState.ai) { try { setupState.ai = await api("GET", "/api/settings/ai"); ui.provider = setupState.ai.provider === "demo" ? "openai" : setupState.ai.provider; } catch { setupState.ai = {}; } }
     if (my !== routeSeq) return;
     const P_ = setupState.prefs || {};
@@ -873,12 +911,13 @@
          <div class="field"><label for="ep">App password</label><input id="ep" type="password" autocomplete="off"></div>
        </div>
        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-primary" data-email="yes">Connect email, read-only</button><button class="btn" data-email="no">Skip for now</button></div>`,
-      `<h2>How much do you want each day?</h2><p class="hint" style="margin:4px 0 14px">You can change this whenever you like.</p>
+      `<h2>Your daily plan</h2><p class="hint" style="margin:4px 0 14px">How much you want each day, and when I should look. You can change all of this in Settings.</p>
        <div class="providers" role="group" aria-label="Daily goal">
          <button class="provider" aria-pressed="${setupState.goal === "pick"}" data-g="pick"><b>Pick 5 for me</b><span>A short daily list to review</span></button>
          <button class="provider" aria-pressed="${setupState.goal === "apply"}" data-g="apply"><b>Help me apply to 10</b><span>Resumes ready to submit</span></button>
          <button class="provider" aria-pressed="${setupState.goal === "exceptional"}" data-g="exceptional"><b>Only the best</b><span>Matches of 85 and above</span></button>
        </div>
+       <div id="schedSetup" style="margin:6px 0 14px">${scheduleBlock(P_)}</div>
        <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for job-site passwords.</li><li>Every AI call and its cost is shown in AI usage.</li><li>To find jobs, add companies or an Adzuna key under Settings, Where to look.</li></ul></div>`,
     ][s];
     v.innerHTML = `<div class="setup">
@@ -889,6 +928,7 @@
       </section></div>`;
 
     mountTags(v);
+    if ($("#schedSetup")) bindSchedule($("#schedSetup"));
     const go = (n) => { ui.setupStep = n; setup(v); };
     $("#back").addEventListener("click", () => go(Math.max(0, s - 1)));
     const file = $("#file");
@@ -943,7 +983,10 @@
         if (r && ui.provider !== "demo") { btn.textContent = "Testing..."; const t = await act(() => api("POST", "/api/settings/ai/test")); ok = !!t; }
       } else if (s === 4) {
         const target = setupState.goal === "apply" ? 10 : 5;
-        const r = await act(() => api("POST", "/api/preferences", { goal_mode: setupState.goal, goal_target: target }), " ");
+        const sc = readSchedule($("#schedSetup"));
+        if ($('#schedSetup input[name="schedMode"][value="auto"]').checked && !sc.run_days.length) { toast("Pick at least one day"); btn.disabled = false; return; }
+        await askNotify(sc.notify);
+        const r = await act(() => api("POST", "/api/preferences", { goal_mode: setupState.goal, goal_target: target, ...sc }), " ");
         if (r) {
           ui.setupStep = 0;
           await runAgent();
@@ -963,7 +1006,8 @@
     const a = D.agent || {};
     if (a.running) { pill.classList.add("running"); txt.textContent = `Agent running: ${a.phase || "working"}`; }
     else if (LIVE && !D.setupDone) { pill.classList.remove("running"); pill.classList.add("waiting"); txt.textContent = "Agent waiting: finish setup to start"; }
-    else { pill.classList.remove("running", "waiting"); txt.textContent = `Agent idle, next run ${D.today.nextRun.replace(/^Today, |^Tomorrow, /, (m) => m.toLowerCase())}. Runs while Seekwise is open.`; }
+    else if (!D.today.scheduled) { pill.classList.remove("running"); pill.classList.add("waiting"); txt.textContent = "Agent idle. Runs when you press Run the agent now"; }
+    else { pill.classList.remove("running", "waiting"); txt.textContent = `Agent idle. Next run ${D.today.nextRun}, while Seekwise is open`; }
   }
   async function runAgent() {
     const pill = $("#agentPill"), txt = $("#agentText"), btn = $("#runNow");
@@ -1011,7 +1055,18 @@
     document.body.classList.toggle("is-live", LIVE);
     if (LIVE && !D.setupDone && !location.hash.startsWith("#/setup")) location.hash = "#/setup";
     route();
-    if (LIVE) setInterval(async () => { if (document.hidden || $("#agentPill").classList.contains("running")) return; try { D = await api("GET", "/api/dashboard"); updatePill(); } catch { } }, 60000);
+    if (LIVE) setInterval(async () => {
+      if ($("#agentPill").classList.contains("running")) return;
+      try {
+        const before = D.today.lastRunIso;
+        D = await api("GET", "/api/dashboard");
+        updatePill();
+        if (D.today.lastRunIso && D.today.lastRunIso !== before) {
+          if (D.today.notify && "Notification" in window && Notification.permission === "granted") new Notification("Seekwise", { body: D.today.lastResult || "Your daily run finished." });
+          if (!document.hidden) route();
+        }
+      } catch { }
+    }, 60000);
   }
   $("#runNow").addEventListener("click", runAgent);
   window.addEventListener("hashchange", route);

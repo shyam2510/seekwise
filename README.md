@@ -29,7 +29,7 @@ pip install -r requirements.txt
 python run.py
 ```
 
-The first screen is a five-step setup: your resume, what you're looking for, your AI, optional email, and your daily goal. Then press **Run the agent now**, or let it run itself every day at the time you set (it runs while `run.py` is open).
+The first screen is a five-step setup: your resume, what you're looking for, your AI, optional email, and your daily goal. Then press **Run the agent now**. Automatic runs are off until you choose days and a time (in setup or Settings); they happen while the Seekwise window is open.
 
 **Just want to look?** Open `frontend/index.html` directly in a browser. With no backend it shows fictional demo data.
 

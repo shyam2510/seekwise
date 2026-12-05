@@ -22,7 +22,10 @@ window.DEMO = {
     goalMode: "pick", // pick | apply | exceptional
     goalTarget: 5,
     reviewed: 3,
-    nextRun: "Tomorrow, 07:30",
+    nextRun: "tomorrow, 07:30",
+    scheduled: true,
+    runDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    runTime: "07:30",
     lastRun: "Today, 07:30",
   },
 

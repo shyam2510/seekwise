@@ -49,6 +49,12 @@ def _range(lo, hi, unit) -> str | None:
     return None
 
 
+def _nice_name(name: str | None) -> str:
+    if not name:
+        return "there"
+    return name.title() if name.isupper() or name.islower() else name
+
+
 def _latest_scores(db: Database) -> dict[int, dict]:
     rows = db.query("SELECT s.* FROM job_scores s JOIN (SELECT job_id, MAX(profile_version) v FROM job_scores GROUP BY job_id) m ON m.job_id = s.job_id AND m.v = s.profile_version")
     return {r["job_id"]: r for r in rows}
@@ -178,7 +184,15 @@ def build(db: Database, ai: AIClient) -> dict[str, Any]:
     ready = len(board["Ready to submit"])
     open_q = q1("SELECT COUNT(*) n FROM resume_questions WHERE state='open'")
     last_run = db.get_setting("last_run")
-    next_run = f"{'Today' if (not last_run or last_run[:10] != t.isoformat()) and datetime.now().strftime('%H:%M') < prefs['run_time'] else 'Tomorrow'}, {prefs['run_time']}"
+    nr = pipeline.next_run(prefs, last_run)
+    if nr is None:
+        next_run = None
+    elif nr.date() == t:
+        next_run = f"today, {nr.strftime('%H:%M')}"
+    elif nr.date() == t + timedelta(days=1):
+        next_run = f"tomorrow, {nr.strftime('%H:%M')}"
+    else:
+        next_run = f"{nr.strftime('%A')}, {nr.strftime('%H:%M')}"
 
     facts_n = q1("SELECT COUNT(*) n FROM profile_facts WHERE active=1")
     return {
@@ -187,13 +201,15 @@ def build(db: Database, ai: AIClient) -> dict[str, Any]:
         "provider": cfg["provider"],
         "agent": dict(pipeline.status),
         "user": {
-            "name": meta.get("name") or "there", "headline": meta.get("headline") or "",
+            "name": _nice_name(meta.get("name")), "headline": meta.get("headline") or "",
             "statedGoal": ", ".join(prefs["roles"]) or "Not set yet", "preferredCities": prefs["cities"],
             "expectedCtc": f"{prefs['expected_ctc_lpa']:g}+ LPA" if prefs.get("expected_ctc_lpa") else "Not set",
             "noticeDays": prefs.get("notice_days"), "experienceYears": prefs.get("experience_years"),
         },
         "today": {"goalMode": prefs["goal_mode"], "goalTarget": int(prefs["goal_target"]), "reviewed": reviewed,
-                  "lastRun": _when(last_run), "nextRun": next_run, "ready": ready, "openQuestions": open_q},
+                  "lastRun": _when(last_run), "lastRunIso": last_run, "nextRun": next_run, "scheduled": next_run is not None,
+                  "runDays": prefs.get("run_days") or [], "runTime": prefs.get("run_time"), "notify": bool(prefs.get("notify")),
+                  "lastResult": (db.get_setting("last_run_result") or {}).get("message"), "ready": ready, "openQuestions": open_q},
         "kpis": kpis, "funnel": funnel,
         "days": [_day_label(d) for d in days],
         "matchesPerDay": [strong_by_day.get(d.isoformat(), 0) for d in days],

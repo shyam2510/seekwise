@@ -22,7 +22,10 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     "country": "in",                   # Adzuna country code; "de" for Germany
     "goal_mode": "pick",               # pick | apply | exceptional
     "goal_target": 5,
+    "schedule_enabled": False,         # nothing runs on its own until the user chooses a schedule
+    "run_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     "run_time": "07:30",
+    "notify": False,                   # desktop notification after a run, while the dashboard is open
     "min_score": 70,                   # what counts as a strong match
 }
 
