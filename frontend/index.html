@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seekwise, your job-search agent</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <div class="shell">
+    <aside class="side" aria-label="Main">
+      <div class="brand">
+        <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><path d="M21 21l7 7" stroke="var(--marigold)" stroke-width="3.5" stroke-linecap="round"/><circle cx="14" cy="14" r="3" fill="var(--marigold)"/></svg>
+        <span>Seekwise</span>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot">
+        <button class="btn btn-marigold" id="runNow" type="button">Run the agent now</button>
+        <a class="side-link" href="#/setup">Redo first-time setup</a>
+        <span class="demo-tag">Demo data, nothing is real</span>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="top">
+        <div>
+          <h1 id="pageTitle">Overview</h1>
+          <p id="pageSub" class="sub"></p>
+        </div>
+        <div class="agent-pill" id="agentPill" role="status">
+          <span class="dot"></span><span id="agentText">Agent idle, next run tomorrow 07:30</span>
+        </div>
+      </header>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
