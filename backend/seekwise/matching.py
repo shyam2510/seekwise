@@ -99,7 +99,7 @@ def categorize(title: str, description: str = "") -> str:
 # Parsing helpers for Indian postings
 # --------------------------------------------------------------------------
 CITY_ALIASES = {
-    "bangalore": "bengaluru", "gurgaon": "gurugram", "bombay": "mumbai", "madras": "chennai",
+    "bangalore": "bengaluru", "mysore": "mysuru", "trichy": "tiruchirappalli", "cochin": "kochi", "gurgaon": "gurugram", "bombay": "mumbai", "madras": "chennai",
     "calcutta": "kolkata", "trivandrum": "thiruvananthapuram", "new delhi": "delhi", "noida": "delhi ncr",
     "muenchen": "munich", "münchen": "munich",
 }

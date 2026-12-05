@@ -83,6 +83,8 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | 37 | Score cache tied to a profile version: change your profile and jobs are re-scored, otherwise never twice | Built |
 | 38 | Price per million tokens is a setting, so the rupee estimate stays right for any model | Built |
 | 39 | Job market setting (India, Germany, UK, US) for Adzuna | Built |
+| 40 | Roles and cities: type a few letters, pick from suggestions, selected ones show as removable tags | Built |
+| 41 | Make connecting email simpler than creating a Gmail app password (e.g. "Sign in with Google", read-only) | Open: discuss later |
 
 ## Open questions
 

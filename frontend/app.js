@@ -579,6 +579,94 @@
     else $("#byFeature").innerHTML = `<p class="hint">No AI calls yet.</p>`;
   }
 
+
+  // ---------- tag input with suggestions (roles, cities) ----------
+  const ROLE_SUGGESTIONS = [
+    "QA Engineer", "Test Engineer", "Software Test Engineer", "Test Automation Engineer", "SDET", "Manual Tester", "QA Analyst",
+    "Performance Test Engineer", "API Test Engineer", "Mobile Test Engineer", "Test Lead", "QA Lead", "Test Manager",
+    "HIL Test Engineer", "SIL Test Engineer", "Validation Engineer", "Verification Engineer", "Automotive Test Engineer",
+    "Embedded Test Engineer", "ECU Test Engineer", "System Test Engineer", "Integration Engineer", "CI/CD Engineer", "Release Engineer",
+    "Software Engineer", "Python Developer", "Java Developer", "Full Stack Developer", "Frontend Developer", "Backend Developer",
+    "Embedded Software Engineer", "AUTOSAR Developer", "Android Developer", "iOS Developer", "DevOps Engineer", "Site Reliability Engineer",
+    "Cloud Engineer", "Data Analyst", "Data Engineer", "Data Scientist", "Machine Learning Engineer", "AI Engineer", "GenAI Engineer",
+    "Business Analyst", "Product Manager", "Systems Engineer", "Support Engineer", "Cybersecurity Analyst", "UI/UX Designer",
+  ];
+  const CITY_SUGGESTIONS = [
+    "Remote", "Bengaluru", "Chennai", "Hyderabad", "Pune", "Mumbai", "Delhi NCR", "Gurugram", "Noida", "Kolkata", "Ahmedabad",
+    "Kochi", "Coimbatore", "Mysuru", "Thiruvananthapuram", "Jaipur", "Chandigarh", "Indore", "Madurai", "Trichy",
+    "Munich", "Berlin", "Stuttgart", "Frankfurt", "Hamburg", "Cologne", "Düsseldorf", "Nuremberg", "Würzburg",
+  ];
+  const tagState = {};
+  function tagField(id, label, values, kind, placeholder, hint = "", extra = []) {
+    tagState[id] = { values: [...(values || [])], list: [...new Set([...extra, ...(kind === "city" ? CITY_SUGGESTIONS : ROLE_SUGGESTIONS)])] };
+    return `<div class="field"><label for="${id}">${label}</label>
+      <div class="tags" data-tag="${id}">
+        <span class="tag-list"></span>
+        <input id="${id}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list" autocomplete="off" placeholder="${esc(placeholder)}">
+        <ul class="sugg" id="${id}-list" role="listbox" hidden></ul>
+      </div>${hint}</div>`;
+  }
+  function getTags(id) {
+    const st = tagState[id];
+    if (!st) return [];
+    const typed = $(`#${id}`)?.value.trim();
+    return typed && !st.values.some((v) => v.toLowerCase() === typed.toLowerCase()) ? [...st.values, typed] : st.values;
+  }
+  function mountTags(root) {
+    $$(".tags", root).forEach((box) => {
+      const id = box.dataset.tag, st = tagState[id], input = $("input", box), listEl = $(".sugg", box), chips = $(".tag-list", box);
+      let active = -1, shown = [];
+      const drawChips = () => {
+        chips.innerHTML = st.values.map((v, i) => `<span class="tag">${esc(v)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(v)}">×</button></span>`).join("");
+        $$("[data-rm]", chips).forEach((b) => b.addEventListener("click", () => { st.values.splice(+b.dataset.rm, 1); drawChips(); input.focus(); }));
+        input.placeholder = st.values.length ? "Add another..." : input.getAttribute("data-ph") || input.placeholder;
+      };
+      input.setAttribute("data-ph", input.placeholder);
+      const add = (v) => {
+        v = v.trim().replace(/,$/, "").trim();
+        if (v && !st.values.some((x) => x.toLowerCase() === v.toLowerCase())) st.values.push(v);
+        input.value = ""; close(); drawChips();
+      };
+      const close = () => { listEl.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; };
+      const open = () => {
+        const q = input.value.trim().toLowerCase();
+        const chosen = new Set(st.values.map((v) => v.toLowerCase()));
+        const pool = st.list.filter((x) => !chosen.has(x.toLowerCase()));
+        shown = q ? [...pool.filter((x) => x.toLowerCase().startsWith(q)), ...pool.filter((x) => !x.toLowerCase().startsWith(q) && x.toLowerCase().includes(q))].slice(0, 8) : pool.slice(0, 8);
+        const exact = shown.some((x) => x.toLowerCase() === q);
+        const items = shown.map((x, i) => `<li role="option" id="${id}-o${i}" data-v="${esc(x)}">${esc(x)}</li>`);
+        if (q && !exact && !chosen.has(q)) { shown.push(input.value.trim()); items.push(`<li role="option" id="${id}-o${shown.length - 1}" data-v="${esc(input.value.trim())}" class="add">Add “${esc(input.value.trim())}”</li>`); }
+        listEl.innerHTML = items.join("");
+        listEl.hidden = !items.length;
+        input.setAttribute("aria-expanded", String(!!items.length));
+        active = q && items.length ? 0 : -1; // typing highlights the best match, so Enter picks it
+        mark();
+        $$("li", listEl).forEach((li) => li.addEventListener("mousedown", (e) => { e.preventDefault(); add(li.dataset.v); input.focus(); }));
+      };
+      const mark = () => {
+        $$("li", listEl).forEach((li, i) => li.classList.toggle("on", i === active));
+        input.setAttribute("aria-activedescendant", active >= 0 ? `${id}-o${active}` : "");
+        $$("li", listEl)[active]?.scrollIntoView({ block: "nearest" });
+      };
+      input.addEventListener("input", () => {
+        if (input.value.endsWith(",")) { input.value = input.value.slice(0, -1); open(); add(active >= 0 ? shown[active] : input.value); }
+        else open();
+      });
+      input.addEventListener("focus", open);
+      input.addEventListener("blur", () => setTimeout(close, 120));
+      input.addEventListener("keydown", (e) => {
+        const n = $$("li", listEl).length;
+        if (e.key === "ArrowDown" && n) { e.preventDefault(); if (listEl.hidden) open(); active = (active + 1) % n; mark(); }
+        else if (e.key === "ArrowUp" && n) { e.preventDefault(); active = (active - 1 + n) % n; mark(); }
+        else if (e.key === "Enter") { e.preventDefault(); if (active >= 0) add(shown[active]); else if (input.value.trim()) add(input.value); }
+        else if (e.key === "Escape") close();
+        else if (e.key === "Backspace" && !input.value && st.values.length) { st.values.pop(); drawChips(); }
+      });
+      box.addEventListener("click", (e) => { if (e.target === box || e.target === chips) input.focus(); });
+      drawChips();
+    });
+  }
+
   // ---------- settings ----------
   const providers = [
     { id: "demo", name: "Demo mode", note: "No AI, rule-based, free" },
@@ -641,9 +729,9 @@
 
         <section class="card span-7">
           <h2>What you're looking for</h2>
-          <div class="field" style="margin-top:12px"><label for="roles">Roles</label><input id="roles" value="${esc(list(Pr.roles))}" placeholder="e.g. QA engineer, test automation"><span class="hint">Comma separated. I suggest changes when your applications drift, and never change this without asking.</span></div>
+          <div style="margin-top:12px">${tagField("roles", "Roles", Pr.roles, "role", "Start typing, e.g. test", `<span class="hint">Pick from the list or type your own and press Enter. I suggest changes when your applications drift, and never change this without asking.</span>`)}</div>
           <div class="row2">
-            <div class="field"><label for="cities">Cities</label><input id="cities" value="${esc(list(Pr.cities))}" placeholder="Bengaluru, Chennai, Remote"></div>
+            ${tagField("cities", "Cities", Pr.cities, "city", "Start typing, e.g. Ben")}
             <div class="field"><label for="ctc">Expected CTC (LPA)</label><input id="ctc" type="number" step="0.5" value="${Pr.expected_ctc_lpa ?? ""}"></div>
             <div class="field"><label for="np">Notice period (days)</label><input id="np" type="number" value="${Pr.notice_days ?? ""}"></div>
             <div class="field"><label for="yrs">Years of experience</label><input id="yrs" type="number" step="0.5" value="${Pr.experience_years ?? ""}"></div>
@@ -690,6 +778,7 @@
       </div>`;
 
     $("#mode").value = Pr.goal_mode; $("#cty").value = Pr.country || "in";
+    mountTags(v);
     $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(prov, A); }));
     $("#saveAi").addEventListener("click", async () => {
       const body = { provider: prov, price_in_per_mtok_usd: +$("#pin").value || 0, price_out_per_mtok_usd: +$("#pout").value || 0 };
@@ -706,7 +795,7 @@
       if (r) refresh();
     });
     $("#savePrefs").addEventListener("click", async () => {
-      const r = await act(() => api("POST", "/api/preferences", { roles: $("#roles").value, cities: $("#cities").value, expected_ctc_lpa: $("#ctc").value, notice_days: $("#np").value, experience_years: $("#yrs").value, blacklist: $("#bl").value, country: $("#cty").value }), "Saved. The next run uses these.");
+      const r = await act(() => api("POST", "/api/preferences", { roles: getTags("roles"), cities: getTags("cities"), expected_ctc_lpa: $("#ctc").value, notice_days: $("#np").value, experience_years: $("#yrs").value, blacklist: $("#bl").value, country: $("#cty").value }), "Saved. The next run uses these.");
       if (r) refresh();
     });
     $("#saveSrc").addEventListener("click", async () => {
@@ -766,8 +855,8 @@
        <div class="field"><label for="about">Write it in your own words</label><textarea id="about" placeholder="I'm a QA engineer with 4 years of experience in functional and API testing..."></textarea></div>
        ${setupState.profile ? `<p class="hint" style="color:var(--good-text)">Saved ${setupState.profile.facts} facts, including ${setupState.profile.skills.length} skills: ${esc(setupState.profile.skills.slice(0, 8).join(", "))}${setupState.profile.skills.length > 8 ? "..." : ""}</p>` : ""}`,
       `<h2>What are you looking for?</h2><p class="hint" style="margin:4px 0 14px">Rough answers are fine. I'll learn from what you actually apply to, and ask before changing anything.</p>
-       <div class="field"><label for="r">Roles</label><input id="r" value="${esc((P_.roles || []).join(", "))}" placeholder="${esc(roleHint || "e.g. QA engineer, test automation")}">${roleHint ? `<span class="hint">From your resume I'd guess: ${esc(roleHint)}</span>` : ""}</div>
-       <div class="row2"><div class="field"><label for="c">Cities</label><input id="c" value="${esc((P_.cities || []).join(", "))}" placeholder="Bengaluru, Chennai, Remote"></div><div class="field"><label for="e">Expected CTC (LPA)</label><input id="e" type="number" step="0.5" value="${P_.expected_ctc_lpa ?? ""}" placeholder="e.g. 14"></div>
+       ${tagField("r", "Roles", P_.roles, "role", "Start typing, e.g. test", roleHint ? `<span class="hint">From your resume I'd guess: ${esc(roleHint)}. They're at the top of the list.</span>` : `<span class="hint">Pick from the list or type your own and press Enter.</span>`, setupState.profile?.meta?.roles_guess || [])}
+       <div class="row2">${tagField("c", "Cities", P_.cities, "city", "Start typing, e.g. Ben")}<div class="field"><label for="e">Expected CTC (LPA)</label><input id="e" type="number" step="0.5" value="${P_.expected_ctc_lpa ?? ""}" placeholder="e.g. 14"></div>
        <div class="field"><label for="np2">Notice period (days)</label><input id="np2" type="number" value="${P_.notice_days ?? ""}" placeholder="60"></div><div class="field"><label for="yr">Years of experience</label><input id="yr" type="number" step="0.5" value="${P_.experience_years ?? ""}"></div></div>`,
       `<h2>Connect your AI</h2><p class="hint" style="margin:4px 0 14px">Use the AI you already have. A local model keeps everything on your computer. You can also stay in demo mode and connect one later.</p>
        <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${ui.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><div id="pf">${providerFields(ui.provider, setupState.ai || {})}</div>`,
@@ -799,6 +888,7 @@
         <div class="nav-steps"><button class="btn" id="back" ${s === 0 ? "disabled" : ""}>Back</button><button class="btn btn-primary" id="next" ${s === 3 ? "hidden" : ""}>${s === steps.length - 1 ? "Start my search" : "Continue"}</button></div>
       </section></div>`;
 
+    mountTags(v);
     const go = (n) => { ui.setupStep = n; setup(v); };
     $("#back").addEventListener("click", () => go(Math.max(0, s - 1)));
     const file = $("#file");
@@ -839,8 +929,9 @@
           if (r) { setupState.profile = r; toast(`Saved ${r.facts} facts from your resume`); } else ok = false;
         } else if (!setupState.profile && !D.setupDone) { toast("Upload your resume or write a few lines first"); ok = false; }
       } else if (s === 1) {
-        const roles = $("#r").value.trim() || roleHint || "";
-        const r = await act(() => api("POST", "/api/preferences", { roles, cities: $("#c").value, expected_ctc_lpa: $("#e").value, notice_days: $("#np2").value, experience_years: $("#yr").value }), " ");
+        const roles = getTags("r");
+        if (!roles.length) { toast("Pick at least one role"); btn.disabled = false; return; }
+        const r = await act(() => api("POST", "/api/preferences", { roles, cities: getTags("c"), expected_ctc_lpa: $("#e").value, notice_days: $("#np2").value, experience_years: $("#yr").value }), " ");
         ok = !!r; if (r) setupState.prefs = r.preferences;
       } else if (s === 2) {
         const body = { provider: ui.provider };
