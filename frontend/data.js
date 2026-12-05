@@ -13,7 +13,12 @@ window.DEMO = {
     experienceYears: 4,
   },
 
+  live: false,
+  setupDone: true,
+  provider: "demo",
   today: {
+    ready: 1,
+    openQuestions: 1,
     goalMode: "pick", // pick | apply | exceptional
     goalTarget: 5,
     reviewed: 3,
@@ -59,6 +64,8 @@ window.DEMO = {
   ],
 
   drift: {
+    id: "demo",
+    keys: ["Manual / functional", "Automation"],
     stated: [{ name: "Manual / functional", value: 70 }, { name: "Automation", value: 30 }],
     actual: [{ name: "Manual / functional", value: 24 }, { name: "Automation", value: 76 }],
     message:
@@ -192,6 +199,7 @@ window.DEMO = {
     usedToday: 31180,
     costTodayInr: 4.6,
     costMonthInr: 96.3,
+    savedPct: 87,
     byFeature: [
       { name: "Match scoring", tokens: 182400 },
       { name: "Resume tailoring", tokens: 96300 },

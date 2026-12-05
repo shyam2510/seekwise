@@ -1,0 +1,213 @@
+"""The agent's daily run: fetch -> de-duplicate -> filter (Python) -> score shortlist (AI) -> drift check."""
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timedelta
+from typing import Any
+
+import httpx
+
+from . import drift, profile, sources
+from .ai import AIClient, AIError, BudgetExceeded, NotConfigured
+from .ai.prompts import SCORE_PROMPT, SCORE_SYSTEM
+from .config import DEFAULT_PREFERENCES, DEFAULT_SOURCES, get_secret
+from .db import Database, now_iso, today
+from .matching import categorize, fingerprint, parse_ctc_lpa, parse_experience, parse_mode, prefilter, rule_score
+
+MAX_SCORES_PER_RUN = 40
+EXPIRE_UNSEEN_DAYS = 7
+EXPIRE_POSTED_DAYS = 45
+
+_run_lock = threading.Lock()
+status: dict[str, Any] = {"running": False, "phase": "", "started_at": None}
+
+
+def prefs_of(db: Database) -> dict[str, Any]:
+    return {**DEFAULT_PREFERENCES, **(db.get_setting("preferences") or {})}
+
+
+def sources_of(db: Database) -> dict[str, Any]:
+    s = json.loads(json.dumps(DEFAULT_SOURCES))
+    for k, v in (db.get_setting("sources") or {}).items():
+        s.setdefault(k, {}).update(v)
+    return s
+
+
+def normalize(raw: sources.RawJob) -> dict[str, Any]:
+    text = f"{raw.title}\n{raw.description}"
+    lo, hi = parse_experience(text)
+    cmin, cmax = (raw.ctc_min_lpa, raw.ctc_max_lpa) if raw.ctc_min_lpa else parse_ctc_lpa(text)
+    mode = raw.mode or parse_mode(f"{raw.city or ''} {raw.description[:1500]}")
+    city = raw.city
+    if city and "remote" in city.lower() and not mode:
+        mode = "Remote"
+    return {
+        "fingerprint": fingerprint(raw.company, raw.title, city),
+        "source": raw.source, "source_id": raw.source_id, "title": raw.title.strip(), "company": raw.company.strip(),
+        "city": city, "mode": mode, "exp_min": lo, "exp_max": hi, "ctc_min_lpa": cmin, "ctc_max_lpa": cmax,
+        "notice": _notice(text), "company_kind": raw.company_kind, "category": categorize(raw.title, raw.description),
+        "url": raw.url, "apply_url": raw.apply_url or raw.url, "description": raw.description[:20000], "posted_at": raw.posted_at,
+    }
+
+
+def _notice(text: str) -> str | None:
+    import re
+    t = text.lower()
+    if re.search(r"immediate joiner|join immediately|immediate to (\d+)", t):
+        m = re.search(r"immediate to (\d+)\s*days", t)
+        return f"Immediate to {m.group(1)} days" if m else "Immediate joiners"
+    m = re.search(r"notice period[^.\n]{0,30}?(\d{2,3})\s*days", t)
+    return f"Up to {m.group(1)} days" if m else None
+
+
+def upsert(db: Database, job: dict[str, Any]) -> tuple[int, bool]:
+    row = db.one("SELECT id FROM jobs WHERE fingerprint = ?", (job["fingerprint"],))
+    ts = now_iso()
+    if row:
+        db.execute("UPDATE jobs SET last_seen_at = ?, status = CASE status WHEN 'expired' THEN 'new' ELSE status END WHERE id = ?", (ts, row["id"]))
+        return row["id"], False
+    cols = list(job.keys()) + ["found_at", "last_seen_at"]
+    jid = db.execute(f"INSERT INTO jobs({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [*job.values(), ts, ts])
+    return jid, True
+
+
+def score_job(db: Database, ai: AIClient, job: dict[str, Any], prefs: dict[str, Any], skills: list[str]) -> dict[str, Any]:
+    version = int(db.get_setting("profile_version", 0))
+    cached = db.one("SELECT * FROM job_scores WHERE job_id = ? AND profile_version = ?", (job["id"], version))
+    if cached:
+        return {"score": cached["score"], "cached": True}
+    exp = f"{job['exp_min']:g}-{job['exp_max']:g} years" if job.get("exp_min") is not None and job.get("exp_max") is not None else (f"{job['exp_min']:g}+ years" if job.get("exp_min") is not None else "not stated")
+    jctc = f"{job['ctc_min_lpa']:g}-{job['ctc_max_lpa']:g} LPA" if job.get("ctc_max_lpa") else "not stated"
+    prompt = SCORE_PROMPT.format(
+        profile=profile.compact_profile(db), roles=", ".join(prefs["roles"]) or "not set", cities=", ".join(prefs["cities"]) or "any",
+        ctc=prefs.get("expected_ctc_lpa") or "not set", notice=prefs.get("notice_days") or "not set", years=prefs.get("experience_years") or "not set",
+        title=job["title"], company=job["company"], kind=job.get("company_kind") or "type unknown", city=job.get("city") or "not stated",
+        mode=job.get("mode") or "not stated", exp=exp, jctc=jctc, description=(job.get("description") or "")[:3500],
+    )
+    res = ai.json("Match scoring", SCORE_SYSTEM, prompt, required=["score", "reasons", "gaps"], job_id=job["id"],
+                  demo=lambda: rule_score(job, prefs, skills), max_tokens=400)
+    score = int(max(0, min(100, int(res.get("score") or 0))))
+    model = "rules" if ai.is_demo else ai.cfg["model_fast"]
+    db.execute("INSERT OR REPLACE INTO job_scores(job_id, profile_version, score, reasons, gaps, model, created_at) VALUES (?,?,?,?,?,?,?)",
+               (job["id"], version, score, json.dumps([str(x) for x in res.get("reasons") or []][:4]), json.dumps([str(x) for x in res.get("gaps") or []][:4]), model, now_iso()))
+    return {"score": score, "cached": False}
+
+
+def run(db: Database, ai: AIClient, trigger: str = "manual", transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
+    if not _run_lock.acquire(blocking=False):
+        return {"ok": False, "message": "The agent is already running."}
+    tokens_before = ai.used_today()
+    summary: dict[str, Any] = {"ok": True, "found": 0, "new": 0, "duplicates": 0, "filtered": 0, "scored": 0, "cached": 0, "strong": 0, "expired": 0}
+    try:
+        status.update(running=True, phase="Searching", started_at=now_iso())
+        prefs, srcs = prefs_of(db), sources_of(db)
+        skills = profile.skills(db)
+        if not skills:
+            summary.update(ok=False, message="Add your resume first (First-time setup), so I know what to look for.")
+            db.log("run", summary["message"])
+            return summary
+        names = [n for n, on in (("career pages", srcs["career_pages"]["enabled"] and srcs["career_pages"]["companies"]),
+                                 ("Adzuna", srcs["adzuna"]["enabled"])) if on]
+        db.log("run", f"{trigger.capitalize()} run started. Sources: {', '.join(names) or 'none switched on'}.")
+
+        raw: list[sources.RawJob] = []
+        with sources.http_client(transport) as c:
+            if srcs["career_pages"]["enabled"]:
+                raw += sources.career_pages(c, srcs["career_pages"]["companies"], lambda m: db.log("search", m))
+            if srcs["adzuna"]["enabled"]:
+                key = get_secret("adzuna_key")
+                if srcs["adzuna"].get("app_id") and key:
+                    raw += sources.adzuna(c, srcs["adzuna"]["app_id"], key, prefs.get("country", "in"), prefs["roles"], prefs["cities"], lambda m: db.log("search", m))
+                else:
+                    db.log("search", "Adzuna is switched on but its app ID or key is missing in Settings.")
+
+        seen_run: set[str] = set()
+        for r in raw:
+            if not r.title:
+                continue
+            job = normalize(r)
+            if job["fingerprint"] in seen_run:
+                summary["duplicates"] += 1
+                continue
+            seen_run.add(job["fingerprint"])
+            _, is_new = upsert(db, job)
+            summary["found"] += 1
+            summary["new"] += int(is_new)
+        summary["duplicates"] += summary["found"] - summary["new"]
+
+        # expire old postings (pasted ones are the user's choice and never expire)
+        cutoff_seen = (datetime.now() - timedelta(days=EXPIRE_UNSEEN_DAYS)).isoformat()
+        cutoff_post = (datetime.now() - timedelta(days=EXPIRE_POSTED_DAYS)).date().isoformat()
+        with db.tx() as cx:
+            cur = cx.execute("UPDATE jobs SET status='expired' WHERE status='new' AND source != 'Pasted by you' AND (last_seen_at < ? OR (posted_at IS NOT NULL AND posted_at < ?))", (cutoff_seen, cutoff_post))
+            summary["expired"] = cur.rowcount
+        db.log("search", f"Found {summary['found']} postings ({summary['new']} new), removed {summary['duplicates']} duplicates, expired {summary['expired']} old ones.")
+
+        status["phase"] = "Filtering (no AI)"
+        kept = 0
+        for job in db.query("SELECT * FROM jobs WHERE status='new' AND filter_reason IS NULL AND source != 'Pasted by you' AND id NOT IN (SELECT job_id FROM job_scores)"):
+            fr = prefilter(job, prefs, skills)
+            if fr.keep:
+                kept += 1
+            else:
+                db.execute("UPDATE jobs SET status='filtered', filter_reason=? WHERE id=?", (fr.reason, job["id"]))
+                summary["filtered"] += 1
+        db.log("filter", f"{summary['filtered']} postings filtered out by city, experience, CTC and keywords. {kept} kept for scoring.")
+
+        status["phase"] = "Scoring with AI" if not ai.is_demo else "Scoring (rules)"
+        summary.update(_score_pending(db, ai, prefs, skills))
+
+        status["phase"] = "Checking your direction"
+        drift.check(db, ai)
+
+        used = ai.used_today() - tokens_before
+        db.log("score", f"Scored {summary['scored']} postings ({summary['cached']} from cache). {summary['strong']} strong matches.", used)
+        db.set_setting("last_run", now_iso())
+        summary["tokens"] = used
+        summary["message"] = f"Run finished: {summary['strong']} strong match{'es' if summary['strong'] != 1 else ''} from {summary['new']} new postings."
+        return summary
+    finally:
+        status.update(running=False, phase="")
+        _run_lock.release()
+
+
+def _score_pending(db: Database, ai: AIClient, prefs: dict, skills: list[str]) -> dict[str, Any]:
+    out = {"scored": 0, "cached": 0, "strong": 0}
+    version = int(db.get_setting("profile_version", 0))
+    pending = db.query(
+        "SELECT * FROM jobs WHERE status='new' AND id NOT IN (SELECT job_id FROM job_scores WHERE profile_version=?) ORDER BY found_at DESC LIMIT ?",
+        (version, MAX_SCORES_PER_RUN),
+    )
+    for job in pending:
+        try:
+            r = score_job(db, ai, job, prefs, skills)
+        except BudgetExceeded as e:
+            db.log("budget", str(e))
+            break
+        except NotConfigured as e:
+            db.log("budget", str(e))
+            break
+        except AIError as e:
+            db.log("score", f"Couldn't score '{job['title']}' at {job['company']}: {e}")
+            continue
+        out["scored"] += 1
+        out["cached"] += int(r.get("cached", False))
+        out["strong"] += int(r["score"] >= int(prefs.get("min_score", 70)))
+    return out
+
+
+def add_pasted(db: Database, ai: AIClient, url: str | None, text: str | None, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
+    with sources.http_client(transport) as c:
+        raw, msg = sources.pasted(c, url, text)
+    if not raw:
+        return {"ok": False, "message": msg}
+    job = normalize(raw)
+    jid, _ = upsert(db, job)
+    db.log("search", f"You added '{job['title']}' ({job['company']}). Scoring it now.")
+    row = db.one("SELECT * FROM jobs WHERE id=?", (jid,))
+    try:
+        r = score_job(db, ai, row, prefs_of(db), profile.skills(db))
+        return {"ok": True, "job_id": jid, "score": r["score"], "message": f"Added and scored {r['score']}."}
+    except AIError as e:
+        return {"ok": True, "job_id": jid, "message": f"Added. Scoring failed: {e}"}

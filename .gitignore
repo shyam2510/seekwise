@@ -1,7 +1,11 @@
 .env
 *.db
-*.sqlite
+*.db-wal
+*.db-shm
+data/
 __pycache__/
 .venv/
+venv/
+.pytest_cache/
 node_modules/
 .DS_Store

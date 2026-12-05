@@ -296,3 +296,12 @@ svg.score text { font-family: var(--display); font-size: 16px; font-weight: 700;
 
 .off-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; }
 .hbars:not(:has(.hbar-badge)) .hbar { grid-template-columns: minmax(90px, 160px) 1fr 44px; }
+
+.in-note { border: 1px solid #f0d58f; border-radius: 10px; padding: 7px 10px; background: #fff; }
+.agent-note form, .agent-note details { grid-column: 2; }
+.chip .x { border: 0; background: none; cursor: pointer; color: var(--faint); font-size: 1rem; line-height: 1; padding: 0 0 0 2px; }
+.chip .x:hover { color: var(--critical); }
+.tile .move { display: block; margin-top: 8px; font-size: 0.78rem; }
+.tile .move select { font-size: 0.8rem; border: 1px solid var(--line); border-radius: 6px; padding: 1px 4px; background: var(--card); }
+.empty { text-align: left; }
+.drop { display: block; cursor: pointer; }

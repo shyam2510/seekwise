@@ -1,53 +1,122 @@
 # Seekwise: your job-search agent, on your own laptop
 
-Seekwise is a local-first, bring-your-own-AI job-search agent with a dashboard. You give it your resume once. It finds roles that fit, explains why, tailors your resume for each role without inventing anything, drafts outreach messages, and tracks every application. You stay in control: **the agent prepares, you press Submit.**
+Seekwise is a local-first, bring-your-own-AI job-search agent with a dashboard. You give it your resume once. Every day it looks for roles that fit, filters them without spending a single token, scores the shortlist with the AI you choose, tailors your resume for a role **without inventing anything**, drafts LinkedIn notes, and keeps an application board up to date. It also notices when what you apply to drifts from what you said you wanted, and asks you before changing course.
 
-Built for job seekers in India first (CTC in lakhs, notice periods, Indian cities), and usable anywhere.
+You stay in control: **the agent prepares, you press Submit.**
 
-## Status
+Built for job seekers in India first (CTC in lakhs, notice periods, Indian cities and spellings), and usable anywhere (the job market is a setting).
 
-| Part | State |
-|---|---|
-| Dashboard frontend | Prototype, runs on demo data |
-| Python backend, agent, AI connector | Planned, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Idea tracker | [docs/IDEAS.md](docs/IDEAS.md) |
+![Overview](docs/screenshot-overview.png)
 
-## Run the prototype
+## Run it
 
-No install needed. Open `frontend/index.html` in any modern browser.
+You need **Python 3.10 or newer**.
 
-Or serve it locally:
+**Windows:** double-click `start.bat`. The first time it creates a private Python environment and installs what it needs; after that it just starts. Your browser opens at http://localhost:8000.
+
+**macOS / Linux:**
 
 ```bash
-python3 -m http.server 8000 --directory frontend
-# then open http://localhost:8000
+./start.sh
 ```
 
-## Screens
+**By hand, anywhere:**
 
-- **Overview**: today's goal, the search funnel, activity, match quality, top cities, and a nudge when your applications drift from your stated goal.
-- **Job feed**: matches with a score, the reasons, missing skills, CTC, notice period and source.
-- **Resume studio**: your master profile next to a version tailored to one role. Every line shows where it came from. Gaps become questions, never invented lines.
-- **Applications**: a board from saved to offer.
-- **Outreach**: LinkedIn notes kept under 200 characters, for you to send yourself.
-- **Agent log**: everything the agent did, with time and token cost.
-- **AI usage**: tokens and estimated cost by feature and by day, against your daily budget.
-- **Settings**: AI provider and model, daily goal, preferences, sources, optional email.
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python run.py
+```
 
-## What Seekwise will never do
+The first screen is a five-step setup: your resume, what you're looking for, your AI, optional email, and your daily goal. Then press **Run the agent now**, or let it run itself every day at the time you set (it runs while `run.py` is open).
 
-Transparency is a feature, not a footnote.
-
-- **It never asks for or stores your passwords**, and never stores login sessions for job sites.
-- **It never runs bots on sites that forbid them.** LinkedIn and Naukri are not searched automatically, because their terms ban it and your account could be restricted. You can still bring those jobs in yourself (paste a link; a browser extension is planned).
-- **It never submits an application for you.** It fills in what it can on the company's own career portal and stops at Submit.
-- **It never adds a skill or experience you did not confirm.** If a role asks for something your resume lacks, it asks you.
-- **Email access is optional**, read-only, limited to job-related emails, and can be disconnected at any time in Settings.
-- **Your data stays on your machine** in a local SQLite file. The only thing that leaves it is what is sent to the AI provider you choose. With a local model, nothing leaves at all.
+**Just want to look?** Open `frontend/index.html` directly in a browser. With no backend it shows fictional demo data.
 
 ## Bring your own AI
 
-OpenAI, Google Gemini, Anthropic Claude, or a local model through Ollama or LM Studio. You add the key or the local address in Settings. Every AI call is logged with its token count, and a daily budget stops the agent when it is reached.
+| Provider | What you need |
+|---|---|
+| Demo mode | Nothing. Rule-based scoring and tailoring, zero tokens. Good for a first look. |
+| OpenAI | API key |
+| Google Gemini | API key |
+| Anthropic Claude | API key |
+| Ollama / LM Studio | The app running locally. Free, and nothing leaves your computer. |
+| Any OpenAI-compatible endpoint | Its address (set provider to `custom` via the API) |
+
+Pick a cheap model for scoring (it runs most often) and a stronger one for writing. Model names are free text, so new models work without a code change. API keys go into your operating system's keychain (Windows Credential Manager, macOS Keychain), never into the browser or the database.
+
+## Where jobs come from
+
+| Source | How | Login needed |
+|---|---|---|
+| Company career pages | Public job-board APIs of Greenhouse, Lever, Ashby and SmartRecruiters. You list the companies to watch in Settings, e.g. `greenhouse:companyname`. See [docs/SOURCES.md](docs/SOURCES.md). | No |
+| Adzuna | Official job-search API with Indian listings. Free key from developer.adzuna.com. | No |
+| Links you paste | Any posting you choose. For LinkedIn and Naukri, paste the description text with the link. | No |
+| Job emails (optional) | Read-only IMAP. Updates the board when a company confirms an application or invites you to an interview. | App password, stored in the keychain |
+
+New sources are small adapters in `backend/seekwise/sources/` with one rule: official or public APIs only.
+
+## What Seekwise will never do
+
+- **Never asks for or stores your passwords for job sites**, and never keeps login sessions for them.
+- **Never runs bots on sites that forbid them.** LinkedIn and Naukri are not searched automatically, because their terms ban it and your account could be restricted. Paste links instead.
+- **Never submits an application.** It tailors the resume, opens the company's own form, and you press Submit.
+- **Never adds a skill or experience you didn't confirm.** Every tailored line cites the facts it came from; lines that can't be traced are dropped. Gaps become questions to you.
+- **Email is optional and read-only**: the inbox is opened read-only, only job-related emails are looked at, nothing else is stored, and disconnecting deletes the access.
+- **Your data stays on your machine** in `data/seekwise.db`. The only thing that leaves it is what is sent to the AI provider you pick. With a local model, nothing leaves at all. Export or delete everything from Settings.
+
+## How it works
+
+```
+ Daily run (scheduler or "Run the agent now")
+   1. Fetch      career-page APIs, Adzuna                         Python
+   2. Clean      de-duplicate across sources, expire old postings  Python
+   3. Filter     city, experience band, CTC, keywords, blacklist   Python   (no tokens)
+   4. Score      shortlist only, cached per profile version        AI       (logged, budgeted)
+   5. Direction  compare applications with stated goal             Python   (AI only words the nudge)
+ On demand
+   Tailor resume (fact-cited, validated) · Draft LinkedIn note (hard 200-char limit) · Read job emails
+```
+
+Every AI call is written to the `ai_calls` table with feature, model, tokens and estimated cost in rupees. A daily token budget stops the agent when it's reached. The **AI usage** page shows all of it.
+
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Every idea and decision from the planning: [docs/IDEAS.md](docs/IDEAS.md).
+
+## Project layout
+
+```
+run.py                  start the app
+start.bat / start.sh    one-click start
+frontend/               dashboard (plain HTML/CSS/JS, no build step, works offline)
+backend/seekwise/
+  main.py               HTTP API + scheduler
+  pipeline.py           the daily run
+  matching.py           Python filter, skills, parsing for Indian postings
+  ai/                   provider connector, token logging, budget, prompts
+  sources/              job-source adapters
+  profile.py            resume -> facts with sources
+  tailor.py             fact-cited tailoring, hallucination guard, Word export
+  drift.py              direction-change detection
+  outreach.py           LinkedIn notes
+  emailwatch.py         optional read-only email
+  dashboard.py          numbers for every chart
+backend/tests/          pytest suite (fake AI and fake job boards, no network)
+data/                   your database and settings (created on first run, git-ignored)
+```
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest backend/tests -q
+```
+
+The tests cover the Python filter, de-duplication across sources, token logging and cost, the daily budget, JSON retry, all provider request shapes, the hallucination guard in tailoring, drift detection, the 200-character limit, the email classifier, and a full run through the API.
+
+## Status and roadmap
+
+Working now: everything above. Next ideas: a browser extension that sends a LinkedIn job you're viewing to Seekwise with one click, interview prep per job, PDF export, follow-up reminders, Docker and Postgres for a multi-user server.
 
 ## Licence
 

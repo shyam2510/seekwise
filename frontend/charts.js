@@ -163,7 +163,7 @@
       opts.rows
         .map(
           (r) => `<div class="stack-row"><span class="stack-label">${r.label}</span><span class="stack">${r.parts
-            .map((p, i) => `<span class="seg" style="flex:${p.value};background:${opts.colors[i]}" data-tip="${r.label}: ${p.name} ${p.value}%"><b>${p.value}%</b></span>`)
+            .map((p, i) => `<span class="seg" style="flex:${p.value};background:${opts.colorOf ? opts.colorOf(p.name) : opts.colors[i]}" data-tip="${r.label}: ${p.name} ${p.value}%"><b>${p.value}%</b></span>`)
             .join("")}</span></div>`
         )
         .join("");

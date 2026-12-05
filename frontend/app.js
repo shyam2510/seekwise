@@ -1,30 +1,55 @@
-// Seekwise frontend prototype. Plain JS, hash routing, demo data from data.js.
+// Seekwise dashboard. Plain JS, hash routing.
+// Live mode: talks to the local Python backend (python run.py).
+// Demo mode: opened as a file or with no backend, it shows the fictional data in data.js.
 (function () {
-  const D = window.DEMO;
+  let D = window.DEMO;
+  let LIVE = false;
   const C = window.Charts;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-  const state = {
-    driftHandled: false,
-    jobFilter: "all",
-    jobSort: "score",
-    dismissed: new Set(),
-    saved: new Set(["j3"]),
-    answered: { q1: null },
-    logFilter: "all",
-    provider: "openai",
-    emailOn: false,
-    setupStep: 0,
-  };
+  // local-only state used in demo mode
+  const demo = { driftHandled: false, dismissed: new Set(), saved: new Set(["j3"]), answered: null, emailOn: false };
+  const ui = { jobFilter: "all", jobSort: "score", logFilter: "all", setupStep: 0, provider: "openai" };
+
+  // ---------- API ----------
+  async function api(method, path, body, isForm) {
+    const opt = { method, headers: {} };
+    if (body !== undefined) {
+      if (isForm) opt.body = body;
+      else { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+    }
+    const r = await fetch(path, opt);
+    let data = {};
+    try { data = await r.json(); } catch { /* non-JSON */ }
+    if (!r.ok || data.ok === false) {
+      const msg = data.message || data.detail || `Request failed (${r.status})`;
+      throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    }
+    return data;
+  }
+  async function act(fn, okMsg) {
+    try {
+      const res = await fn();
+      if (okMsg || res?.message) toast(okMsg || res.message);
+      return res;
+    } catch (e) { toast(e.message); return null; }
+  }
+  async function refresh() {
+    if (LIVE) {
+      try { D = await api("GET", "/api/dashboard"); } catch (e) { toast(e.message); }
+    }
+    route();
+  }
 
   // ---------- icons ----------
   const P = {
     overview: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
     jobs: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/>',
     resume: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
+    profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     apps: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
     outreach: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
     log: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -40,24 +65,29 @@
     email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     budget: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10h4.5a1.5 1.5 0 0 1 0 3H10a1.5 1.5 0 0 0 0 3h5"/>',
     spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/>',
-    check: '<path d="M5 12l5 5L20 7"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   };
-  const icon = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+  const icon = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || P.spark}</svg>`;
   const agentAvatar = `<span class="av" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 32 32"><circle cx="14" cy="14" r="9" fill="none" stroke="#fff" stroke-width="3"/><path d="M21 21l7 7" stroke="#f0a202" stroke-width="3.5" stroke-linecap="round"/><circle cx="14" cy="14" r="3" fill="#f0a202"/></svg></span>`;
+  const note = (title, body, actions = "") => `<div class="agent-note">${agentAvatar}<h3>${title}</h3><p>${body}</p>${actions ? `<div class="actions">${actions}</div>` : ""}</div>`;
+  const empty = (title, body, cta = "") => `<div class="card empty"><h2>${title}</h2><p class="hint" style="margin-top:4px">${body}</p>${cta ? `<div style="margin-top:12px">${cta}</div>` : ""}</div>`;
+  const firstName = () => (D.user?.name || "there").split(" ")[0];
+  const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
   // ---------- routes ----------
   const routes = {
-    overview: { title: "Overview", sub: () => `Good evening, ${D.user.name.split(" ")[0]}. Here is where your search stands.`, icon: "overview", render: overview },
-    jobs: { title: "Job feed", sub: () => "Matches from web search and company career pages, scored against your profile.", icon: "jobs", render: jobs, count: () => D.jobs.filter((j) => j.status === "new" && !state.dismissed.has(j.id)).length },
+    overview: { title: "Overview", sub: () => `${greeting()}, ${firstName()}. Here is where your search stands.`, icon: "overview", render: overview },
+    jobs: { title: "Job feed", sub: () => "Matches from company career pages, Adzuna and links you paste, scored against your profile.", icon: "jobs", render: jobs, count: () => jobList().filter((j) => j.status === "new").length },
     resume: { title: "Resume studio", sub: () => "Your resume, tailored per role. Nothing is added unless you confirm it.", icon: "resume", render: resume },
     applications: { title: "Applications", sub: () => "From saved to offer. You press Submit; the agent keeps the board up to date.", icon: "apps", render: applications },
     outreach: { title: "Outreach", sub: () => "Messages drafted for you to send yourself on LinkedIn.", icon: "outreach", render: outreach },
+    profile: { title: "My profile", sub: () => "Everything the agent knows about you, and where each fact came from.", icon: "profile", render: profilePage },
     log: { title: "Agent log", sub: () => "Everything the agent did, when, and what it cost.", icon: "log", render: log },
     usage: { title: "AI usage", sub: () => "Tokens and estimated cost, by feature and by day.", icon: "usage", render: usage },
     settings: { title: "Settings", sub: () => "Your AI, your goals, your sources. All stored on this computer.", icon: "settings", render: settings },
     setup: { title: "First-time setup", sub: () => "Five short steps. After this, the agent does the work.", hidden: true, render: setup },
   };
+  const hashParam = (k) => new URLSearchParams((location.hash.split("?")[1] || "")).get(k);
 
   function renderNav(active) {
     $("#nav").innerHTML = Object.entries(routes)
@@ -70,18 +100,21 @@
   }
 
   let currentRender = null;
+  let routeSeq = 0; // async views check this so a slow response never paints over a newer page
   function route() {
+    routeSeq++;
     const key = (location.hash.replace(/^#\/?/, "") || "overview").split("?")[0];
-    const r = routes[key] || routes.overview;
     const k = routes[key] ? key : "overview";
+    const r = routes[k];
     renderNav(k);
     $("#pageTitle").textContent = r.title;
     $("#pageSub").textContent = r.sub();
     document.title = `${r.title}, Seekwise`;
+    $("#modeTag").textContent = LIVE ? `AI: ${providerName(D.provider)}` : "Demo data, nothing is real";
     C.hideTip();
     currentRender = r.render;
     r.render($("#view"));
-    window.scrollTo(0, 0);
+    updatePill();
   }
 
   function toast(msg) {
@@ -89,29 +122,50 @@
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => t.classList.remove("show"), 2800);
+    toast._t = setTimeout(() => t.classList.remove("show"), 3600);
   }
+  function showTipFor(ev, html) {
+    let t = $(".chart-tip");
+    if (!t) { t = document.createElement("div"); t.className = "chart-tip"; document.body.appendChild(t); }
+    t.innerHTML = html; t.style.display = "block";
+    const w = t.offsetWidth, h = t.offsetHeight;
+    let left = ev.clientX + 14, top = ev.clientY - h - 10;
+    if (left + w > innerWidth - 8) left = ev.clientX - w - 14;
+    if (top < 8) top = ev.clientY + 16;
+    t.style.left = left + "px"; t.style.top = top + "px";
+  }
+
+  // ---------- data helpers ----------
+  function jobList() {
+    if (LIVE) return D.jobs;
+    return D.jobs.filter((j) => !demo.dismissed.has(j.id)).map((j) => ({ ...j, status: demo.saved.has(j.id) ? "saved" : j.status === "saved" ? "new" : j.status }));
+  }
+  const providerName = (p) => ({ demo: "demo mode (no AI)", openai: "OpenAI", gemini: "Gemini", claude: "Claude", ollama: "Ollama (local)", lmstudio: "LM Studio (local)", custom: "custom endpoint" }[p] || p);
 
   // ---------- overview ----------
   function overview(v) {
-    const remaining = D.today.goalTarget - D.today.reviewed;
+    const T = D.today;
+    const remaining = Math.max(0, T.goalTarget - T.reviewed);
+    const goalLine = { pick: `pick ${T.goalTarget} jobs a day`, apply: `apply to ${T.goalTarget} jobs a day`, exceptional: "only exceptional matches" }[T.goalMode] || `${T.goalTarget} a day`;
+    const setupBanner = LIVE && !D.setupDone ? `<section class="span-12">${note("Let's set you up first", "Give me your resume once, tell me what you're looking for and connect your AI. Then I'll start searching.", `<a class="btn btn-primary btn-sm" href="#/setup">Start setup</a>`)}</section>` : "";
     v.innerHTML = `
     <div class="grid g-12">
+      ${setupBanner}
       <section class="card span-7 today">
         <div id="ring"></div>
         <div>
-          <h2>${remaining} more picks to review today</h2>
-          <p class="hint">Your goal: pick ${D.today.goalTarget} jobs a day. Change it in Settings.</p>
+          <h2>${remaining ? `${remaining} more ${remaining === 1 ? "pick" : "picks"} to review today` : "Today's goal is done"}</h2>
+          <p class="hint">Your goal: ${goalLine}. Change it in Settings.</p>
           <ul>
-            <li>Last run <b>${D.today.lastRun}</b>, next run <b>${D.today.nextRun}</b></li>
-            <li><b>1 application</b> is filled in and waiting for you to press Submit</li>
-            <li><b>1 question</b> about your resume needs your answer</li>
+            <li>Last run <b>${esc(T.lastRun)}</b>, next run <b>${esc(T.nextRun)}</b></li>
+            <li><b>${T.ready} ${T.ready === 1 ? "application" : "applications"}</b> ready and waiting for you to press Submit</li>
+            <li><b>${T.openQuestions} ${T.openQuestions === 1 ? "question" : "questions"}</b> about your resume ${T.openQuestions === 1 ? "needs" : "need"} your answer</li>
           </ul>
         </div>
       </section>
       <section class="span-5" id="driftSlot"></section>
 
-      ${D.kpis.map((k) => `<section class="card span-3 kpi kpis"><span class="label">${k.label}</span><span class="value">${C.fmt(k.value)}</span><span class="delta ${k.trend}">${k.delta}</span></section>`).join("")}
+      ${D.kpis.map((k) => `<section class="card span-3 kpi kpis"><span class="label">${esc(k.label)}</span><span class="value">${C.fmt(k.value)}</span><span class="delta ${k.trend}">${esc(k.delta)}</span></section>`).join("")}
 
       <section class="card span-6">
         <div class="card-head"><h2>Search funnel, last 30 days</h2><p>Hover a stage for what happens there</p></div>
@@ -123,159 +177,148 @@
         <div class="chart" id="activity"></div>
       </section>
 
-      <section class="card span-4">
-        <div class="card-head"><h2>Match quality</h2><p>Jobs by AI score</p></div>
-        <div class="chart" id="scores"></div>
-      </section>
-      <section class="card span-4">
-        <div class="card-head"><h2>Where the matches are</h2><p>After your filter</p></div>
-        <div id="cities"></div>
-      </section>
-      <section class="card span-4">
-        <div class="card-head"><h2>What you said vs what you do</h2></div>
-        <div id="stack"></div>
-        <p class="hint" style="margin-top:12px">Counted by Python from your applications. The AI is only asked to word the suggestion.</p>
-      </section>
+      <section class="card span-4"><div class="card-head"><h2>Match quality</h2><p>Jobs by score</p></div><div class="chart" id="scores"></div></section>
+      <section class="card span-4"><div class="card-head"><h2>Where the matches are</h2><p>After your filter</p></div><div id="cities"></div></section>
+      <section class="card span-4"><div class="card-head"><h2>What you said vs what you do</h2></div><div id="stack"></div>
+        <p class="hint" style="margin-top:12px">Counted by Python from your applications. The AI is only asked to word the suggestion.</p></section>
 
-      <section class="card span-6">
-        <div class="card-head"><h2>Skills your matches ask for</h2><p>Share of strong matches</p></div>
-        <div id="skills"></div>
-      </section>
-      <section class="card span-6">
-        <div class="card-head"><h2>Today's picks</h2><a href="#/jobs">See all matches</a></div>
-        <div class="picks">${D.jobs.slice(0, 4).map((j) => `
-          <div class="pick">${C.scoreBadge(j.score)}<div><h3>${esc(j.title)}</h3><p>${esc(j.company)}, ${esc(j.city)}${j.ctc ? `, ${j.ctc}` : ""}</p></div>
-          <a class="btn btn-sm" href="#/resume">Tailor</a></div>`).join("")}
-        </div>
-      </section>
+      <section class="card span-6"><div class="card-head"><h2>Skills your matches ask for</h2><p>Share of strong matches</p></div><div id="skills"></div></section>
+      <section class="card span-6"><div class="card-head"><h2>Today's picks</h2><a href="#/jobs">See all matches</a></div><div class="picks" id="picks"></div></section>
     </div>`;
 
-    C.ring($("#ring"), { value: D.today.reviewed, max: D.today.goalTarget, color: css("--marigold"), track: css("--line"), caption: "picks reviewed" });
+    C.ring($("#ring"), { value: Math.min(T.reviewed, T.goalTarget), max: T.goalTarget, color: css("--marigold"), track: css("--line"), caption: "picks reviewed" });
     drawDrift();
 
     const ramp = ["#84b9f3", "#519ced", "#257de0", "#2370cd", "#1757ac", "#0e3d7e"];
-    const fmax = D.funnel[0].value;
-    $("#funnel").innerHTML = D.funnel
-      .map((f, i) => `<div class="f-row" tabindex="0" data-i="${i}"><span class="f-label">${f.stage}</span><span><span class="f-bar" style="display:block;width:${Math.max(1.2, (f.value / fmax) * 100)}%;background:${ramp[i]}"></span></span><span class="f-val">${f.value}</span></div>`)
-      .join("");
+    const fmax = Math.max(1, D.funnel[0].value);
+    $("#funnel").innerHTML = D.funnel.map((f, i) => `<div class="f-row" tabindex="0" data-i="${i}"><span class="f-label">${f.stage}</span><span><span class="f-bar" style="display:block;width:${Math.max(1.2, (f.value / fmax) * 100)}%;background:${ramp[i]}"></span></span><span class="f-val">${f.value}</span></div>`).join("");
     $$("#funnel .f-row").forEach((r) => {
-      const f = D.funnel[+r.dataset.i];
-      const prev = D.funnel[+r.dataset.i - 1];
-      r.addEventListener("pointermove", (ev) => window.Charts && showTipFor(ev, `<div class="tip-head">${f.stage}: ${f.value}</div>${prev ? `<div>${Math.round((f.value / prev.value) * 100)}% of the previous stage</div>` : ""}${f.note ? `<div>${f.note}</div>` : ""}`));
+      const i = +r.dataset.i, f = D.funnel[i], prev = D.funnel[i - 1];
+      r.addEventListener("pointermove", (ev) => showTipFor(ev, `<div class="tip-head">${f.stage}: ${f.value}</div>${prev && prev.value ? `<div>${Math.round((f.value / prev.value) * 100)}% of the previous stage</div>` : ""}${f.note ? `<div>${esc(f.note)}</div>` : ""}`));
       r.addEventListener("pointerleave", C.hideTip);
     });
 
     C.line($("#activity"), { labels: D.days, series: [{ name: "Matches", values: D.matchesPerDay, color: css("--s1") }, { name: "Applied", values: D.appliedPerDay, color: css("--s2") }], directLabels: true, aria: "Daily strong matches and applications, last 14 days" });
-    C.columns($("#scores"), { items: D.scoreBins, color: css("--s1"), aria: "Jobs by match score" });
-    C.bars($("#cities"), { items: D.cities.map((c) => ({ label: c.name, value: c.value, tip: `${c.name}: ${c.value} jobs` })), color: css("--s1") });
-    C.stacked($("#stack"), {
-      keys: ["Manual / functional", "Automation"],
-      colors: [css("--s1"), css("--s2")],
-      rows: [{ label: "Your stated goal", parts: D.drift.stated }, { label: "Your applications", parts: D.drift.actual }],
-    });
-    C.bars($("#skills"), {
-      items: D.skillsDemand.map((s) => ({ label: s.skill, value: s.pct, badge: s.have ? "On your resume" : s.asked ? "Asked you" : "Not on resume", badgeClass: s.have ? "good" : "warn", tip: `${s.pct}% of strong matches ask for ${s.skill}` })),
+    if (D.scoreBins.some((b) => b.value)) C.columns($("#scores"), { items: D.scoreBins, color: css("--s1"), aria: "Jobs by match score" });
+    else $("#scores").innerHTML = `<p class="hint">Scores appear after the first run.</p>`;
+    if (D.cities.length) C.bars($("#cities"), { items: D.cities.map((c) => ({ label: c.name, value: c.value, tip: `${c.name}: ${c.value} jobs` })), color: css("--s1") });
+    else $("#cities").innerHTML = `<p class="hint">Cities appear after the first run.</p>`;
+    const dr = D.drift;
+    if (dr && dr.keys && dr.keys.length) {
+      const pal = [css("--s1"), css("--s2"), css("--s3")];
+      C.stacked($("#stack"), { keys: dr.keys, colors: pal, rows: [{ label: "Your stated goal", parts: dr.stated }, { label: "Your applications", parts: dr.actual }].map((r) => ({ ...r, parts: r.parts.filter((p) => p.value > 0) })), colorOf: (name) => pal[dr.keys.indexOf(name)] });
+    } else $("#stack").innerHTML = `<p class="hint">Once you've applied to a few jobs, this compares them with the roles you said you wanted.</p>`;
+    if (D.skillsDemand.length) C.bars($("#skills"), {
+      items: D.skillsDemand.map((s) => ({ label: s.skill, value: s.pct, badge: s.have ? "On your resume" : s.asked ? "Asked you" : "Not on resume", badgeClass: s.have ? "good" : "warn", tip: `${s.pct}% of strong matches ask for ${esc(s.skill)}` })),
       color: css("--s1"), max: 100, format: (x) => x + "%",
     });
-  }
-  function showTipFor(ev, html) {
-    // reuse Charts tooltip element via a throwaway bars call is overkill; replicate positioning
-    let t = $(".chart-tip");
-    if (!t) { t = document.createElement("div"); t.className = "chart-tip"; document.body.appendChild(t); }
-    t.innerHTML = html; t.style.display = "block";
-    const w = t.offsetWidth, h = t.offsetHeight;
-    let left = ev.clientX + 14, top = ev.clientY - h - 10;
-    if (left + w > innerWidth - 8) left = ev.clientX - w - 14;
-    if (top < 8) top = ev.clientY + 16;
-    t.style.left = left + "px"; t.style.top = top + "px";
+    else $("#skills").innerHTML = `<p class="hint">Appears once there are strong matches.</p>`;
+    const picks = jobList().filter((j) => j.status === "new").slice(0, 4);
+    $("#picks").innerHTML = picks.length ? picks.map((j) => `
+      <div class="pick">${C.scoreBadge(j.score)}<div><h3>${esc(j.title)}</h3><p>${esc(j.company)}, ${esc(j.city)}${j.ctc ? `, ${esc(j.ctc)}` : ""}</p></div>
+      <a class="btn btn-sm" href="#/resume?job=${j.id}">Tailor</a></div>`).join("") : `<p class="hint">No new picks right now. Run the agent or paste a job link in the job feed.</p>`;
   }
 
   function drawDrift() {
     const slot = $("#driftSlot");
     if (!slot) return;
-    if (state.driftHandled) {
-      slot.innerHTML = `<div class="agent-note">${agentAvatar}<h3>Search updated</h3><p>${esc(state.driftHandled)}</p></div>`;
+    const dr = D.drift;
+    if (!LIVE && demo.driftHandled) { slot.innerHTML = note("Search updated", esc(demo.driftHandled)); return; }
+    if (!dr || !dr.message) {
+      slot.innerHTML = note("No change in direction", "I compare what you apply to with the roles you asked for. If they start to differ, I'll ask you here before changing anything.");
       return;
     }
-    slot.innerHTML = `<div class="agent-note" role="region" aria-label="Suggestion from the agent">${agentAvatar}
-      <h3>Your search seems to be shifting</h3>
-      <p>${esc(D.drift.message)}</p>
-      <div class="actions">
-        <button class="btn btn-primary btn-sm" data-d="both">Yes, search both</button>
-        <button class="btn btn-sm" data-d="switch">Switch to automation only</button>
-        <button class="btn btn-ghost btn-sm" data-d="no">Keep my original goal</button>
-      </div></div>`;
-    $$("button[data-d]", slot).forEach((b) =>
-      b.addEventListener("click", () => {
-        const m = { both: "From tomorrow I'll search manual and automation testing roles.", switch: "From tomorrow I'll search automation testing roles only.", no: "Got it. I'll keep to manual and functional testing and won't ask again for 30 days." }[b.dataset.d];
-        state.driftHandled = m;
-        addLog("drift", `You answered the drift suggestion. ${m}`, 0);
-        drawDrift();
-        toast("Search preferences updated");
-      })
-    );
+    slot.innerHTML = note("Your search seems to be shifting", esc(dr.message),
+      `<button class="btn btn-primary btn-sm" data-d="both">Yes, search both</button><button class="btn btn-sm" data-d="switch">Switch to the new direction</button><button class="btn btn-ghost btn-sm" data-d="no">Keep my original goal</button>`);
+    $$("button[data-d]", slot).forEach((b) => b.addEventListener("click", async () => {
+      if (LIVE) {
+        const r = await act(() => api("POST", `/api/suggestions/${dr.id}`, { action: b.dataset.d }));
+        if (r) refresh();
+        return;
+      }
+      demo.driftHandled = { both: "From tomorrow I'll search manual and automation testing roles.", switch: "From tomorrow I'll search automation testing roles only.", no: "Got it. I'll keep to your original goal and won't ask again for 30 days." }[b.dataset.d];
+      D.log.unshift({ time: "Just now", kind: "drift", text: `You answered the drift suggestion. ${demo.driftHandled}`, tokens: 0 });
+      drawDrift(); toast("Search preferences updated");
+    }));
   }
 
   // ---------- jobs ----------
   function jobs(v) {
-    const filters = [["all", "All"], ["Automation", "Automation"], ["Manual / functional", "Manual / functional"], ["strong", "Strong matches (70+)"], ["saved", "Saved"]];
-    let list = D.jobs.filter((j) => !state.dismissed.has(j.id));
-    if (state.jobFilter === "strong") list = list.filter((j) => j.score >= 70);
-    else if (state.jobFilter === "saved") list = list.filter((j) => state.saved.has(j.id));
-    else if (state.jobFilter !== "all") list = list.filter((j) => j.category === state.jobFilter);
-    if (state.jobSort === "score") list.sort((a, b) => b.score - a.score);
+    const all = jobList();
+    const cats = [...new Set(all.map((j) => j.category).filter(Boolean))].slice(0, 4);
+    const filters = [["all", "All"], ...cats.map((c) => [c, c]), ["strong", "Strong matches (70+)"], ["saved", "Saved"]];
+    let list = all.filter((j) => j.status === "new" || j.status === "saved" || ui.jobFilter === "all");
+    if (ui.jobFilter === "strong") list = list.filter((j) => j.score >= 70);
+    else if (ui.jobFilter === "saved") list = list.filter((j) => j.status === "saved");
+    else if (ui.jobFilter !== "all") list = list.filter((j) => j.category === ui.jobFilter);
+    list = [...list];
+    if (ui.jobSort === "score") list.sort((a, b) => b.score - a.score);
+    else if (LIVE) list.sort((a, b) => (b.foundAt || "").localeCompare(a.foundAt || ""));
 
     v.innerHTML = `
       <div class="agent-note" style="margin-bottom:16px">${agentAvatar}
-        <h3>Found a job on LinkedIn or Naukri?</h3>
-        <p>I don't search those sites myself because their rules ban bots, and your account could be restricted. Paste the link and I'll read the posting and find it on the company's own career page.</p>
-        <form class="actions" id="pasteForm"><input aria-label="Job link" placeholder="https://www.linkedin.com/jobs/view/..." style="flex:1;min-width:220px;border:1px solid #f0d58f;border-radius:10px;padding:7px 10px;background:#fff"><button class="btn btn-primary btn-sm">Add this job</button></form>
+        <h3>Found a job on LinkedIn, Naukri or anywhere else?</h3>
+        <p>I don't search LinkedIn or Naukri myself because their rules ban bots, and your account could be restricted. Paste the link, and for those two sites also paste the job description, and I'll score it.</p>
+        <form id="pasteForm" style="display:grid;gap:8px;margin-top:8px;grid-column:2">
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><input name="url" aria-label="Job link" placeholder="https://..." class="in-note" style="flex:1;min-width:220px">
+          <button class="btn btn-primary btn-sm">Add this job</button></div>
+          <details><summary class="hint" style="cursor:pointer">Paste the job description too</summary><textarea name="text" aria-label="Job description" class="in-note" style="width:100%;min-height:90px;margin-top:6px" placeholder="Copy the whole job description from the posting and paste it here"></textarea></details>
+        </form>
       </div>
       <div class="filters" role="group" aria-label="Filter jobs">
-        ${filters.map(([k, l]) => `<button class="seg-btn" aria-pressed="${state.jobFilter === k}" data-f="${k}">${l}</button>`).join("")}
-        <label class="hint" style="margin-left:auto">Sort <select id="sort"><option value="score">Best match</option><option value="new" ${state.jobSort === "new" ? "selected" : ""}>Newest</option></select></label>
+        ${filters.map(([k, l]) => `<button class="seg-btn" aria-pressed="${ui.jobFilter === k}" data-f="${esc(k)}">${esc(l)}</button>`).join("")}
+        <label class="hint" style="margin-left:auto">Sort <select id="sort"><option value="score">Best match</option><option value="new" ${ui.jobSort === "new" ? "selected" : ""}>Newest</option></select></label>
       </div>
-      <div class="jobs">${list.length ? list.map(jobCard).join("") : `<div class="card"><h2>No jobs in this view</h2><p class="hint">Try another filter, or run the agent to look for new postings.</p></div>`}</div>`;
+      <div class="jobs">${list.length ? list.map(jobCard).join("") : empty(LIVE && !D.setupDone ? "Set up first" : "No jobs in this view", LIVE && !D.setupDone ? "Add your resume and preferences, then run the agent." : "Try another filter, run the agent, or paste a job link above.", LIVE && !D.setupDone ? `<a class="btn btn-primary" href="#/setup">Start setup</a>` : "")}</div>`;
 
-    $$(".seg-btn", v).forEach((b) => b.addEventListener("click", () => { state.jobFilter = b.dataset.f; jobs(v); }));
-    $("#sort").addEventListener("change", (e) => { state.jobSort = e.target.value; jobs(v); });
-    $("#pasteForm").addEventListener("submit", (e) => {
+    $$(".seg-btn", v).forEach((b) => b.addEventListener("click", () => { ui.jobFilter = b.dataset.f; jobs(v); }));
+    $("#sort").addEventListener("change", (e) => { ui.jobSort = e.target.value; jobs(v); });
+    $("#pasteForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const val = e.target.querySelector("input").value.trim();
-      if (!val) { toast("Paste a job link first"); return; }
-      addLog("search", "You pasted a job link. Reading the posting and looking for it on the company's career page.", 0);
-      e.target.querySelector("input").value = "";
-      toast("Job link added. I'll score it on the next run.");
+      const url = e.target.url.value.trim(), text = e.target.text.value.trim();
+      if (!url && !text) { toast("Paste a job link or description first"); return; }
+      if (!LIVE) { toast("In the demo nothing is saved. Run Seekwise on your computer to add real jobs."); return; }
+      const btn = e.target.querySelector("button"); btn.disabled = true; btn.textContent = "Reading...";
+      const r = await act(() => api("POST", "/api/jobs/paste", { url, text }));
+      btn.disabled = false; btn.textContent = "Add this job";
+      if (r && r.ok) { e.target.reset(); refresh(); }
     });
-    $$("[data-act]", v).forEach((b) =>
-      b.addEventListener("click", () => {
-        const id = b.dataset.id;
-        if (b.dataset.act === "save") { state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id); toast(state.saved.has(id) ? "Saved to Applications" : "Removed from saved"); }
-        if (b.dataset.act === "hide") { state.dismissed.add(id); toast("Hidden. I'll show fewer jobs like this."); renderNav("jobs"); }
-        jobs(v);
-      })
-    );
+    $$("[data-act]", v).forEach((b) => b.addEventListener("click", async () => {
+      const id = b.dataset.id, a = b.dataset.act;
+      if (LIVE) {
+        const path = a === "save" ? (b.getAttribute("aria-pressed") === "true" ? "unsave" : "save") : "hide";
+        const r = await act(() => api("POST", `/api/jobs/${id}/${path}`), a === "hide" ? "Hidden. It won't show again." : path === "save" ? "Saved to Applications" : "Removed from saved");
+        if (r) refresh();
+        return;
+      }
+      if (a === "save") { demo.saved.has(id) ? demo.saved.delete(id) : demo.saved.add(id); toast(demo.saved.has(id) ? "Saved to Applications" : "Removed from saved"); }
+      if (a === "hide") { demo.dismissed.add(id); toast("Hidden. It won't show again."); renderNav("jobs"); }
+      jobs(v);
+    }));
   }
   function jobCard(j) {
-    const saved = state.saved.has(j.id);
+    const saved = j.status === "saved";
+    const place = j.city === j.mode || j.mode === "Mode not stated" ? esc(j.city) : `${esc(j.city)}, ${esc(j.mode)}`;
+    const kind = j.kind ? (j.kind === "GCC" ? ", global capability centre" : `, ${esc(j.kind.toLowerCase())} company`) : "";
     return `<article class="card job">
       ${C.scoreBadge(j.score)}
       <div>
         <h3>${esc(j.title)}</h3>
-        <p class="co">${esc(j.company)}, ${j.kind === "GCC" ? "global capability centre" : j.kind.toLowerCase() + " company"}</p>
+        <p class="co">${esc(j.company)}${kind}${j.url ? `, <a href="${esc(j.url)}" target="_blank" rel="noopener">open the posting</a>` : ""}</p>
         <div class="facts">
-          <span class="chip">${j.city === j.mode ? "Remote" : `${esc(j.city)}, ${j.mode}`}</span><span class="chip">${j.exp}</span>
-          <span class="chip ${j.ctc ? "good" : ""}">${j.ctc || "CTC not listed"}</span>
-          <span class="chip ${/45|30/.test(j.notice) ? "warn" : ""}">Notice: ${j.notice}</span>
-          <span class="chip">${j.posted}</span><span class="chip">Source: ${j.source}</span>
+          <span class="chip">${place}</span><span class="chip">${esc(j.exp)}</span>
+          <span class="chip ${j.ctc ? "good" : ""}">${esc(j.ctc || "CTC not listed")}</span>
+          <span class="chip">${esc(j.notice.startsWith("Notice") ? j.notice : "Notice: " + j.notice)}</span>
+          <span class="chip">${esc(j.posted)}</span><span class="chip">Source: ${esc(j.source)}</span>
+          ${j.status !== "new" && j.status !== "saved" ? `<span class="chip warn">${esc(j.status)}</span>` : ""}
         </div>
         <div class="why">
           <div><h4>Why it fits</h4><ul>${j.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>
-          <div><h4>Gaps</h4><ul>${j.missing.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>
+          <div><h4>Gaps</h4><ul>${j.missing.length ? j.missing.map((r) => `<li>${esc(r)}</li>`).join("") : "<li>None found</li>"}</ul></div>
         </div>
       </div>
       <div class="side-actions">
-        <a class="btn btn-primary" href="#/resume">Tailor my resume</a>
+        <a class="btn btn-primary" href="#/resume?job=${j.id}">Tailor my resume</a>
         <button class="btn" data-act="save" data-id="${j.id}" aria-pressed="${saved}">${saved ? "Saved" : "Save"}</button>
         <button class="btn btn-ghost" data-act="hide" data-id="${j.id}">Not for me</button>
       </div>
@@ -283,292 +326,604 @@
   }
 
   // ---------- resume studio ----------
-  function resume(v) {
+  async function resume(v) {
+    const jobs_ = jobList();
+    let jobId = hashParam("job");
+    if (!LIVE) return resumeDemo(v);
+    if (!jobId) {
+      const ready = D.applications["Ready to submit"][0];
+      jobId = ready ? ready.jobId : jobs_[0]?.id;
+    }
+    if (!jobId) { v.innerHTML = empty("No job picked yet", "Open a job in the job feed and press Tailor my resume.", `<a class="btn btn-primary" href="#/jobs">Go to the job feed</a>`); return; }
+    v.innerHTML = `<p class="hint">Loading...</p>`;
+    const my = routeSeq;
+    let R;
+    try { R = await api("GET", `/api/jobs/${jobId}/resume`); } catch (e) { if (my === routeSeq) v.innerHTML = empty("Couldn't load this job", esc(e.message)); return; }
+    if (my !== routeSeq) return;
+    const master = R.master.map((f) => ({ section: f.section, text: f.text, src: f.source }));
+    const tailored = (R.resume?.lines || []).map((l) => ({ section: l.section, text: l.text, src: l.source, change: l.change }));
+    drawResume(v, {
+      job: R.job, master, tailored, hasResume: !!R.resume,
+      questions: R.questions.map((q) => ({ id: q.id, skill: q.skill, ask: q.question, state: q.state })),
+      choices: jobs_.slice(0, 30),
+    });
+  }
+  function resumeDemo(v) {
     const job = D.jobs.find((j) => j.id === D.resume.jobId);
-    const q = D.resume.questions[0];
-    const ans = state.answered.q1;
     const tailored = [...D.resume.tailored];
-    if (ans && ans.yes) tailored.push({ section: "Experience", text: ans.text, src: "Your answer, 5 Dec", change: "added after you confirmed" });
+    const q = D.resume.questions[0];
+    if (demo.answered?.yes) tailored.push({ section: "Experience", text: demo.answered.text, src: "Your answer, 5 Dec", change: "added after you confirmed" });
+    drawResume(v, { job, master: D.resume.master, tailored, hasResume: true, questions: [{ ...q, state: demo.answered ? (demo.answered.yes ? "yes" : "no") : "open" }], choices: [] });
+  }
+  function drawResume(v, M) {
+    const openQ = M.questions.filter((q) => q.state === "open");
+    const doneQ = M.questions.filter((q) => q.state !== "open");
     v.innerHTML = `
       <div class="grid g-12">
         <section class="card span-8">
-          <div class="card-head"><h2>Tailoring for ${esc(job.title)}, ${esc(job.company)}</h2>${C.scoreBadge(job.score)}</div>
+          <div class="card-head" style="align-items:center"><h2>Tailoring for ${esc(M.job.title)}, ${esc(M.job.company)}</h2>${M.job.score != null ? C.scoreBadge(M.job.score) : ""}</div>
+          ${M.choices.length ? `<label class="hint">Another job: <select id="pickJob">${M.choices.map((j) => `<option value="${j.id}" ${String(j.id) === String(M.job.id) ? "selected" : ""}>${esc(j.title)}, ${esc(j.company)}</option>`).join("")}</select></label>` : ""}
           <div class="rule">${icon("lock")}<span>I only use what is in your resume or what you have told me. Every line shows where it came from. If the role needs something I can't find, I ask you instead of adding it.</span></div>
         </section>
         <section class="card span-4">
-          <h2>Download</h2>
-          <p class="hint" style="margin:4px 0 12px">Same layout as your original, one page.</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" data-dl>PDF</button><button class="btn" data-dl>Word</button></div>
+          <h2>Next steps</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            ${M.hasResume ? `<a class="btn btn-primary" ${LIVE ? `href="/api/jobs/${M.job.id}/resume.docx"` : `href="#" data-demo-dl`}>Download Word</a>` : ""}
+            <button class="btn" id="retailor">${M.hasResume ? "Tailor again" : "Tailor my resume"}</button>
+            <button class="btn" id="note">Draft a LinkedIn note</button>
+            ${M.job.applyUrl ? `<a class="btn" href="${esc(M.job.applyUrl)}" target="_blank" rel="noopener">Open the application form</a>` : ""}
+            <button class="btn btn-ghost" id="submitted">I've submitted it</button>
+          </div>
         </section>
-        <section class="span-12" id="qSlot"></section>
+        <section class="span-12" id="qSlot">${openQ.map((q) => `<div class="q-card" data-q="${q.id}">${note("One question before I finish", esc(q.ask), `<button class="btn btn-primary btn-sm" data-a="yes">Yes, I have</button><button class="btn btn-sm" data-a="no">No, leave it out</button>`)}</div>`).join("")}
+          ${doneQ.length ? `<p class="hint" style="margin-top:10px">Answered: ${doneQ.map((q) => `${esc(q.skill)} (${q.state === "yes" ? "added" : "left out"})`).join(", ")}</p>` : ""}</section>
         <section class="span-12 resume-cols">
-          <div class="card"><h2>Your master resume</h2>${D.resume.master.map((l) => line(l, false)).join("")}</div>
-          <div class="card"><h2>Tailored for this role</h2>${tailored.map((l) => line(l, true)).join("")}</div>
+          <div class="card"><h2>Your master profile</h2>${masterHtml(M.master)}</div>
+          <div class="card"><h2>Tailored for this role</h2>${M.tailored.map((l) => line(l, true)).join("") || `<p class="hint" style="margin-top:8px">Not tailored yet. Press Tailor my resume.</p>`}</div>
         </section>
       </div>`;
 
-    const slot = $("#qSlot");
-    if (ans === null) {
-      slot.innerHTML = `<div class="agent-note">${agentAvatar}<h3>One question before I finish</h3><p>${esc(q.ask)}</p>
-        <div class="actions" id="qa"><button class="btn btn-primary btn-sm" data-a="yes">Yes, I have</button><button class="btn btn-sm" data-a="no">No, leave it out</button></div></div>`;
-      $$("[data-a]", slot).forEach((b) => b.addEventListener("click", () => {
-        if (b.dataset.a === "no") { state.answered.q1 = { yes: false }; toast("Left out. I won't mention Jenkins."); resume(v); return; }
-        $("#qa").outerHTML = `<form class="actions" id="qf" style="width:100%"><textarea aria-label="Describe your Jenkins experience" style="flex:1;min-width:240px;min-height:64px;border:1px solid #f0d58f;border-radius:10px;padding:8px" placeholder="In one or two lines: what did you do with Jenkins?">Set up nightly Jenkins jobs that ran the Selenium regression suite and posted results to Slack.</textarea><button class="btn btn-primary btn-sm">Add to this resume</button></form>`;
-        $("#qf").addEventListener("submit", (e) => {
+    $("#pickJob")?.addEventListener("change", (e) => { location.hash = `#/resume?job=${e.target.value}`; });
+    $("[data-demo-dl]")?.addEventListener("click", (e) => { e.preventDefault(); toast("In the demo there's nothing to download. Run Seekwise on your computer."); });
+    $("#retailor").addEventListener("click", async (e) => {
+      if (!LIVE) { toast("The demo shows a finished example. Run Seekwise on your computer to tailor real resumes."); return; }
+      e.target.disabled = true; e.target.textContent = "Tailoring...";
+      const r = await act(() => api("POST", `/api/jobs/${M.job.id}/tailor`), "Tailored. Check the questions, if any.");
+      if (r) { await refresh(); }
+      else { e.target.disabled = false; e.target.textContent = "Tailor my resume"; }
+    });
+    $("#note").addEventListener("click", async () => {
+      if (!LIVE) { location.hash = "#/outreach"; return; }
+      const r = await act(() => api("POST", `/api/jobs/${M.job.id}/outreach`, { kind: "Connection note", recipient: "Hiring manager" }), "Drafted. Edit it and send it yourself.");
+      if (r) { await refresh(); location.hash = "#/outreach"; }
+    });
+    $("#submitted").addEventListener("click", async () => {
+      if (!LIVE) { toast("Moved to Applied (demo only)"); return; }
+      const r = await act(() => api("POST", `/api/jobs/${M.job.id}/stage`, { stage: "applied" }), "Moved to Applied. Good luck!");
+      if (r) refresh();
+    });
+    $$("[data-q]", v).forEach((card) => {
+      const qid = card.dataset.q;
+      $$("[data-a]", card).forEach((b) => b.addEventListener("click", async () => {
+        if (b.dataset.a === "no") {
+          if (LIVE) { const r = await act(() => api("POST", `/api/questions/${qid}`, { yes: false })); if (r) refresh(); }
+          else { demo.answered = { yes: false }; toast("Left out."); resume(v); }
+          return;
+        }
+        const acts = card.querySelector(".actions");
+        acts.outerHTML = `<form class="actions qf" style="grid-column:2"><textarea aria-label="Describe your experience" class="in-note" style="flex:1;min-width:240px;min-height:64px" placeholder="In one or two lines: what did you do with it? I'll use your words.">${LIVE ? "" : "Set up nightly Jenkins jobs that ran the Selenium regression suite and posted results to Slack."}</textarea><button class="btn btn-primary btn-sm">Add to my profile</button></form>`;
+        card.querySelector(".qf").addEventListener("submit", async (e) => {
           e.preventDefault();
-          state.answered.q1 = { yes: true, text: e.target.querySelector("textarea").value.trim() };
-          addLog("tailor", "You confirmed Jenkins experience. Added one line to the Kaveri Mobility resume and to your master profile.", 820);
-          toast("Added, and saved to your master profile");
-          resume(v);
+          const text = e.target.querySelector("textarea").value.trim();
+          if (LIVE) {
+            e.target.querySelector("button").disabled = true;
+            const r = await act(() => api("POST", `/api/questions/${qid}`, { yes: true, text }));
+            if (r) refresh(); else e.target.querySelector("button").disabled = false;
+          } else { demo.answered = { yes: true, text }; toast("Added, and saved to your master profile"); resume(v); }
         });
       }));
-    } else {
-      slot.innerHTML = `<div class="agent-note">${agentAvatar}<h3>${ans.yes ? "Added your Jenkins experience" : "Jenkins left out"}</h3><p>${ans.yes ? "It's marked in green below and saved to your master profile for future roles." : "I won't mention it in any resume unless you tell me otherwise."}</p></div>`;
-    }
-    $$("[data-dl]", v).forEach((b) => b.addEventListener("click", () => toast("Downloads arrive with the backend. This is the prototype.")));
+    });
+  }
+  function masterHtml(master) {
+    if (!master.length) return `<p class="hint">No facts yet. <a href="#/setup">Add your resume</a>.</p>`;
+    const skills = master.filter((l) => l.section === "skill");
+    const rest = master.filter((l) => l.section !== "skill");
+    const skillBox = skills.length ? `<div class="r-line"><div class="sec">Skills</div><div class="facts" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${skills.map((k) => `<span class="chip ${/^Your answer/.test(k.src) ? "good" : ""}" title="${esc(k.src)}">${esc(k.text)}</span>`).join("")}</div><div class="src"><span class="chip">From your resume and your answers</span></div></div>` : "";
+    const edu = rest.filter((l) => l.section === "education"), other = rest.filter((l) => l.section !== "education");
+    return other.map((l) => line(l, false)).join("") + skillBox + edu.map((l) => line(l, false)).join("");
   }
   function line(l, tailored) {
-    const cls = !tailored ? "" : l.change === "same" || l.change === "moved up" ? "" : /added after/.test(l.change) ? "new" : "changed";
-    return `<div class="r-line ${cls}"><div class="sec">${l.section}</div><div>${esc(l.text)}</div><div class="src"><span class="chip">${esc(l.src)}</span>${tailored && l.change !== "same" ? `<span class="chip ${cls === "new" ? "good" : ""}">${esc(l.change)}</span>` : ""}</div></div>`;
+    const ch = l.change || "same";
+    const cls = !tailored ? "" : ch === "same" || ch === "moved up" ? "" : /added after/.test(ch) || /^Your answer/.test(l.src || "") ? "new" : "changed";
+    const sec = { summary: "Summary", experience: "Experience", skill: "Skill", education: "Education", project: "Project", other: "Other" }[l.section] || l.section;
+    return `<div class="r-line ${cls}"><div class="sec">${esc(sec)}</div><div>${esc(l.text)}</div><div class="src"><span class="chip">${esc(l.src)}</span>${tailored && ch !== "same" ? `<span class="chip ${cls === "new" ? "good" : ""}">${esc(ch)}</span>` : ""}</div></div>`;
   }
 
   // ---------- applications ----------
+  const STAGES = [["saved", "Saved"], ["ready", "Ready to submit"], ["applied", "Applied"], ["interview", "Interview"], ["offer", "Offer"], ["closed", "Closed"]];
   function applications(v) {
+    const total = Object.values(D.applications).reduce((a, b) => a + b.length, 0);
     v.innerHTML = `
-      <p class="hint" style="margin-bottom:14px">"Ready to submit" means the form on the company's career page is filled in and waiting for you. The agent never presses Submit.</p>
+      <p class="hint" style="margin-bottom:14px">"Ready to submit" means your resume is tailored for that job. Open the company's form, review it and submit it yourself. The agent never presses Submit.</p>
+      ${total === 0 ? empty("No applications yet", "Save a job or tailor your resume for one, and it shows up here.", `<a class="btn btn-primary" href="#/jobs">Go to the job feed</a>`) : ""}
       <div class="board">${Object.entries(D.applications).map(([col, items]) => `
         <section class="col" aria-label="${col}"><h2>${col}<span>${items.length}</span></h2>
-          ${items.map((a) => `<div class="tile ${col === "Ready to submit" ? "hot" : ""}"><b>${esc(a.title)}</b>${esc(a.company)}<div class="m">${esc(a.meta)}</div>${col === "Ready to submit" ? `<button class="btn btn-marigold btn-sm" style="margin-top:8px" data-open>Open the form</button>` : ""}</div>`).join("") || `<p class="hint" style="padding:4px">Nothing here yet</p>`}
+          ${items.map((a) => `<div class="tile ${col === "Ready to submit" ? "hot" : ""}"><b>${esc(a.title)}</b>${esc(a.company)}<div class="m">${esc(a.meta)}</div>
+            ${col === "Ready to submit" ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${a.applyUrl ? `<a class="btn btn-marigold btn-sm" href="${esc(a.applyUrl)}" target="_blank" rel="noopener">Open the form</a>` : `<button class="btn btn-marigold btn-sm" data-open>Open the form</button>`}</div>` : ""}
+            ${LIVE ? `<label class="hint move">Move to <select data-move="${a.jobId}">${STAGES.map(([k, l]) => `<option value="${k}" ${k === a.stage ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+          </div>`).join("") || `<p class="hint" style="padding:4px">Nothing here yet</p>`}
         </section>`).join("")}
       </div>`;
-    $$("[data-open]", v).forEach((b) => b.addEventListener("click", () => toast("Opens the company's career page in your browser, filled in, for you to review and submit.")));
+    $$("[data-open]", v).forEach((b) => b.addEventListener("click", () => toast("Opens the company's career page so you can review and submit it yourself.")));
+    $$("[data-move]", v).forEach((s) => s.addEventListener("change", async () => {
+      const r = await act(() => api("POST", `/api/jobs/${s.dataset.move}/stage`, { stage: s.value }), "Moved");
+      if (r) refresh();
+    }));
   }
 
   // ---------- outreach ----------
   function outreach(v) {
     v.innerHTML = `
       <div class="rule" style="margin:0 0 14px">${icon("lock")}<span>Seekwise never logs into LinkedIn and never sends messages for you. Copy a draft and send it yourself. Connection notes stay under 200 characters.</span></div>
-      <div class="grid g-12">${D.outreach.map((o) => `
+      ${D.outreach.length ? `<div class="grid g-12">${D.outreach.map((o) => `
         <section class="card span-6">
           <div class="card-head"><h2>${esc(o.kind)}: ${esc(o.to)}</h2><span class="chip ${o.status.startsWith("Sent") ? "good" : ""}">${esc(o.status)}</span></div>
           <p class="hint" style="margin-bottom:8px">${esc(o.company)}</p>
-          <textarea data-o="${o.id}" aria-label="Message draft" style="width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px">${esc(o.text)}</textarea>
+          <textarea data-o="${o.id}" data-limit="${o.kind === "Connection note" ? 200 : o.kind === "Referral ask" ? 300 : 600}" aria-label="Message draft" style="width:100%;min-height:110px;border:1px solid var(--line);border-radius:10px;padding:10px">${esc(o.text)}</textarea>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;flex-wrap:wrap">
             <span class="hint" data-cnt="${o.id}"></span>
-            <span style="display:flex;gap:8px"><button class="btn btn-sm" data-copy="${o.id}">Copy</button><button class="btn btn-sm btn-ghost" data-redo>Rewrite shorter</button></span>
+            <span style="display:flex;gap:8px"><button class="btn btn-sm" data-copy="${o.id}">Copy</button>${o.status.startsWith("Sent") ? "" : `<button class="btn btn-sm btn-ghost" data-sent="${o.id}">I sent it</button>`}</span>
           </div>
-        </section>`).join("")}
-      </div>`;
-    const count = (id) => {
-      const n = $(`textarea[data-o="${id}"]`).value.length;
-      const c = $(`[data-cnt="${id}"]`);
-      c.textContent = `${n} / 200 characters`;
-      c.style.color = n > 200 ? "var(--critical)" : "";
+        </section>`).join("")}</div>` : empty("No drafts yet", "Open a job in the resume studio and press Draft a LinkedIn note.", `<a class="btn btn-primary" href="#/resume">Open the resume studio</a>`)}`;
+    const count = (ta) => {
+      const n = ta.value.length, lim = +ta.dataset.limit, c = $(`[data-cnt="${ta.dataset.o}"]`);
+      c.textContent = `${n} / ${lim} characters`;
+      c.style.color = n > lim ? "var(--critical)" : "";
     };
-    D.outreach.forEach((o) => { count(o.id); $(`textarea[data-o="${o.id}"]`).addEventListener("input", () => count(o.id)); });
+    $$("textarea[data-o]", v).forEach((ta) => {
+      count(ta);
+      ta.addEventListener("input", () => count(ta));
+      if (LIVE) ta.addEventListener("change", () => api("PATCH", `/api/outreach/${ta.dataset.o}`, { text: ta.value }).catch((e) => toast(e.message)));
+    });
     $$("[data-copy]", v).forEach((b) => b.addEventListener("click", async () => {
       try { await navigator.clipboard.writeText($(`textarea[data-o="${b.dataset.copy}"]`).value); toast("Copied. Paste it into LinkedIn yourself."); }
       catch { toast("Select the text and copy it manually"); }
     }));
-    $$("[data-redo]", v).forEach((b) => b.addEventListener("click", () => toast("Rewrites need an AI provider. Connect one in Settings.")));
+    $$("[data-sent]", v).forEach((b) => b.addEventListener("click", async () => {
+      const d = new Date(); const stamp = `Sent by you, ${d.getDate()} ${d.toLocaleString("en", { month: "short" })}`;
+      if (LIVE) { const r = await act(() => api("PATCH", `/api/outreach/${b.dataset.sent}`, { status: stamp }), "Marked as sent"); if (r) refresh(); }
+      else toast("Marked as sent (demo only)");
+    }));
+  }
+
+  // ---------- my profile ----------
+  async function profilePage(v) {
+    if (!LIVE) {
+      v.innerHTML = `${note("This is where your facts live", "When Seekwise runs on your computer, this page lists every fact taken from your resume and your answers, each with its source. You can remove anything that's wrong or add something that's missing.")}
+        <div class="card" style="margin-top:16px"><h2>Example</h2>${D.resume.master.map((l) => line({ ...l, section: l.section.toLowerCase() }, false)).join("")}</div>`;
+      return;
+    }
+    v.innerHTML = `<p class="hint">Loading...</p>`;
+    const my = routeSeq;
+    let R;
+    try { R = await api("GET", "/api/profile"); } catch (e) { if (my === routeSeq) v.innerHTML = empty("Couldn't load your profile", esc(e.message)); return; }
+    if (my !== routeSeq) return;
+    if (!R.facts.length) { v.innerHTML = empty("No profile yet", "Give me your resume or a few lines about yourself, once.", `<a class="btn btn-primary" href="#/setup">Start setup</a>`); return; }
+    const groups = [["summary", "Summary"], ["experience", "Experience"], ["project", "Projects"], ["skill", "Skills"], ["education", "Education"], ["other", "Other"]];
+    v.innerHTML = `
+      <div class="grid g-12">
+        <section class="card span-8">
+          ${groups.map(([k, label]) => {
+            const fs = R.facts.filter((f) => f.section === k);
+            if (!fs.length) return "";
+            if (k === "skill") return `<h2 style="margin-top:6px">${label}</h2><div class="facts" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 18px">${fs.map((f) => `<span class="chip">${esc(f.text)}<button class="x" data-del="${f.id}" aria-label="Remove ${esc(f.text)}">×</button></span>`).join("")}</div>`;
+            return `<h2 style="margin-top:6px">${label}</h2>${fs.map((f) => `<div class="r-line"><div>${esc(f.text)}</div><div class="src" style="justify-content:space-between"><span class="chip">${esc(f.source)}</span><button class="btn btn-ghost btn-sm" data-del="${f.id}">Remove</button></div></div>`).join("")}<div style="height:14px"></div>`;
+          }).join("")}
+        </section>
+        <section class="span-4" style="display:grid;gap:16px;align-content:start">
+          <div class="card"><h2>Add something I missed</h2>
+            <form id="addFact" style="margin-top:10px">
+              <div class="field"><label for="fs">Type</label><select id="fs"><option value="experience">Experience</option><option value="skill">Skill</option><option value="project">Project</option><option value="education">Education</option></select></div>
+              <div class="field"><label for="ft">In your own words</label><textarea id="ft" style="min-height:80px" placeholder="e.g. Set up nightly Jenkins jobs for our regression suite"></textarea></div>
+              <button class="btn btn-primary">Add to my profile</button>
+            </form></div>
+          <div class="card"><h2>New resume?</h2><p class="hint" style="margin:4px 0 10px">Uploading again replaces the facts taken from your old resume. Your answers stay.</p><a class="btn" href="#/setup">Upload a new resume</a></div>
+        </section>
+      </div>`;
+    $$("[data-del]", v).forEach((b) => b.addEventListener("click", async () => {
+      const r = await act(() => api("DELETE", `/api/profile/facts/${b.dataset.del}`), "Removed. Scores will refresh on the next run.");
+      if (r) profilePage(v);
+    }));
+    $("#addFact").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = $("#ft").value.trim();
+      if (text.length < 2) { toast("Write something first"); return; }
+      const r = await act(() => api("POST", "/api/profile/facts", { section: $("#fs").value, text }), "Added to your profile");
+      if (r) profilePage(v);
+    });
   }
 
   // ---------- log ----------
-  const kindIcon = { run: "run", search: "search", filter: "filter", score: "score", drift: "drift", tailor: "tailor", outreach: "outreach", portal: "portal", email: "email", budget: "budget" };
-  function addLog(kind, text, tokens) { D.log.unshift({ time: "Just now", kind, text, tokens }); }
+  const kindIcon = { run: "run", search: "search", filter: "filter", score: "score", drift: "drift", tailor: "tailor", outreach: "outreach", portal: "portal", email: "email", budget: "budget", profile: "profile" };
   function log(v) {
     const kinds = [["all", "Everything"], ["ai", "Used AI"], ["noai", "No AI"]];
-    const list = D.log.filter((l) => state.logFilter === "all" || (state.logFilter === "ai" ? l.tokens > 0 : l.tokens === 0));
+    const list = D.log.filter((l) => ui.logFilter === "all" || (ui.logFilter === "ai" ? l.tokens > 0 : l.tokens === 0));
     v.innerHTML = `
-      <div class="filters" role="group" aria-label="Filter log">${kinds.map(([k, l]) => `<button class="seg-btn" aria-pressed="${state.logFilter === k}" data-k="${k}">${l}</button>`).join("")}</div>
-      <section class="card"><ul class="timeline">${list.map((l) => `
+      <div class="filters" role="group" aria-label="Filter log">${kinds.map(([k, l]) => `<button class="seg-btn" aria-pressed="${ui.logFilter === k}" data-k="${k}">${l}</button>`).join("")}</div>
+      ${list.length ? `<section class="card"><ul class="timeline">${list.map((l) => `
         <li><span class="t">${esc(l.time)}</span><span class="ic ${l.tokens ? "ai" : ""}">${icon(kindIcon[l.kind] || "spark", 16)}</span><span class="txt">${esc(l.text)}</span><span class="tok">${l.tokens ? C.fmt(l.tokens) + " tokens" : "No AI used"}</span></li>`).join("")}
-      </ul></section>`;
-    $$("[data-k]", v).forEach((b) => b.addEventListener("click", () => { state.logFilter = b.dataset.k; log(v); }));
+      </ul></section>` : empty("Nothing logged yet", "Everything the agent does will appear here, with its token cost.")}`;
+    $$("[data-k]", v).forEach((b) => b.addEventListener("click", () => { ui.logFilter = b.dataset.k; log(v); }));
   }
 
   // ---------- usage ----------
   function usage(v) {
     const U = D.usage;
-    const pct = Math.round((U.usedToday / U.budgetDaily) * 100);
+    const pct = Math.min(100, Math.round((U.usedToday / Math.max(1, U.budgetDaily)) * 100));
     const total = U.byFeature.reduce((a, b) => a + b.tokens, 0);
     v.innerHTML = `
+      ${LIVE && D.provider === "demo" ? `<div style="margin-bottom:16px">${note("You're in demo mode", "Scoring and tailoring use simple rules, so nothing here costs tokens. Connect an AI in Settings for better results; every call will then be counted here.", `<a class="btn btn-primary btn-sm" href="#/settings">Connect an AI</a>`)}</div>` : ""}
       <div class="grid g-12">
         <section class="card span-4 kpi"><span class="label">Used today</span><span class="value">${C.fmt(U.usedToday)}</span>
           <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="${U.budgetDaily}" aria-valuenow="${U.usedToday}" aria-label="Daily token budget"><span style="width:${pct}%"></span></div>
           <span class="delta">${pct}% of your ${C.fmt(U.budgetDaily)} daily budget. The agent pauses at 100%.</span></section>
-        <section class="card span-4 kpi"><span class="label">Estimated cost</span><span class="value">₹${U.costTodayInr.toFixed(2)}</span><span class="delta">today, ₹${U.costMonthInr.toFixed(2)} this month</span></section>
-        <section class="card span-4 kpi"><span class="label">Saved by Python and the cache</span><span class="value">87%</span><span class="delta">of postings never reached the AI: filtered out or scored before</span></section>
-
-        <section class="card span-8">
-          <div class="card-head"><h2>Tokens per day</h2><p>Dashed line is your daily budget</p></div>
-          <div class="chart" id="perDay"></div>
-        </section>
-        <section class="card span-4">
-          <div class="card-head"><h2>Who does what</h2></div>
-          <table class="split">${U.split.map((s) => `<tr><td>${s.task}</td><td><span class="chip ${s.by.startsWith("AI") ? "warn" : "good"}">${s.by}</span></td></tr>`).join("")}</table>
-        </section>
-
-        <section class="card span-12">
-          <div class="card-head"><h2>Tokens by feature, last 30 days</h2><p>${C.fmt(total)} tokens in total</p></div>
-          <div id="byFeature"></div>
-        </section>
+        <section class="card span-4 kpi"><span class="label">Estimated cost</span><span class="value">₹${Number(U.costTodayInr).toFixed(2)}</span><span class="delta">today, ₹${Number(U.costMonthInr).toFixed(2)} this month. Set your model's price in Settings.</span></section>
+        <section class="card span-4 kpi"><span class="label">Saved by Python and the cache</span><span class="value">${U.savedPct}%</span><span class="delta">of postings never reached the AI: filtered out or scored before</span></section>
+        <section class="card span-8"><div class="card-head"><h2>Tokens per day</h2><p>Dashed line is your daily budget</p></div><div class="chart" id="perDay"></div></section>
+        <section class="card span-4"><div class="card-head"><h2>Who does what</h2></div>
+          <table class="split">${U.split.map((s) => `<tr><td>${s.task}</td><td><span class="chip ${s.by.startsWith("AI") ? "warn" : "good"}">${s.by}</span></td></tr>`).join("")}</table></section>
+        <section class="card span-12"><div class="card-head"><h2>Tokens by feature, last 30 days</h2><p>${C.fmt(total)} tokens in total</p></div><div id="byFeature"></div></section>
       </div>`;
     C.line($("#perDay"), { labels: D.days, series: [{ name: "Tokens", values: U.perDay, color: css("--s1") }], area: true, budget: U.budgetDaily, height: 300, yFormat: (x) => (x >= 1000 ? Math.round(x / 1000) + "k" : x), aria: "Tokens used per day" });
-    C.bars($("#byFeature"), { items: U.byFeature.map((f) => ({ label: f.name, value: f.tokens, tip: `${f.name}: ${C.fmt(f.tokens)} tokens (${Math.round((f.tokens / total) * 100)}%)` })), color: css("--s1"), format: (x) => Math.round(x / 1000) + "k" });
+    if (U.byFeature.length) C.bars($("#byFeature"), { items: U.byFeature.map((f) => ({ label: f.name, value: f.tokens, tip: `${esc(f.name)}: ${C.fmt(f.tokens)} tokens (${Math.round((f.tokens / total) * 100)}%)` })), color: css("--s1"), format: (x) => (x >= 1000 ? Math.round(x / 1000) + "k" : x) });
+    else $("#byFeature").innerHTML = `<p class="hint">No AI calls yet.</p>`;
   }
 
   // ---------- settings ----------
   const providers = [
+    { id: "demo", name: "Demo mode", note: "No AI, rule-based, free" },
     { id: "openai", name: "OpenAI", note: "ChatGPT models, API key" },
     { id: "gemini", name: "Google Gemini", note: "API key" },
     { id: "claude", name: "Anthropic Claude", note: "API key" },
     { id: "ollama", name: "Ollama", note: "Local, free, private" },
     { id: "lmstudio", name: "LM Studio", note: "Local, free, private" },
   ];
-  function providerFields() {
-    const local = state.provider === "ollama" || state.provider === "lmstudio";
-    return local
-      ? `<div class="field"><label for="url">Local address</label><input id="url" value="${state.provider === "ollama" ? "http://localhost:11434" : "http://localhost:1234/v1"}"><span class="hint">Nothing leaves your computer with a local model.</span></div>`
-      : `<div class="field"><label for="key">API key</label><input id="key" type="password" placeholder="Paste your key"><span class="hint">Stored in your system keychain, never in the browser or the database.</span></div>`;
+  const isLocal = (p) => p === "ollama" || p === "lmstudio" || p === "custom";
+  function providerFields(p, cfg = {}) {
+    const d = (cfg.defaults && cfg.defaults[p]) || {};
+    if (p === "demo") return `<p class="hint" style="margin-bottom:12px">Scoring, tailoring and messages use simple rules. Good for trying Seekwise out; connect an AI for real quality.</p>`;
+    const same = cfg.provider === p;
+    return `
+      ${isLocal(p) ? `<div class="field"><label for="url">Local address</label><input id="url" value="${esc((same && cfg.base_url) || d.base_url || "")}"><span class="hint">Nothing leaves your computer with a local model.</span></div>`
+        : `<div class="field"><label for="key">API key</label><input id="key" type="password" autocomplete="off" placeholder="${same && cfg.has_key ? "Saved. Paste a new key to replace it." : "Paste your key"}"><span class="hint">Stored in your system keychain, never in the browser or the database.</span></div>`}
+      <div class="row2">
+        <div class="field"><label for="m1">Model for scoring jobs</label><input id="m1" value="${esc((same && cfg.model_fast) || d.model_fast || "")}"><span class="hint">Runs most often, pick a cheap one</span></div>
+        <div class="field"><label for="m2">Model for writing</label><input id="m2" value="${esc((same && cfg.model_write) || d.model_write || "")}"><span class="hint">Resumes and messages</span></div>
+      </div>`;
   }
-  function settings(v) {
+
+  async function settings(v) {
+    if (!LIVE) return settingsDemo(v);
+    v.innerHTML = `<p class="hint">Loading...</p>`;
+    const my = routeSeq;
+    let A, Pr, S;
+    try { [A, Pr, S] = await Promise.all([api("GET", "/api/settings/ai"), api("GET", "/api/preferences"), api("GET", "/api/settings/sources")]); }
+    catch (e) { if (my === routeSeq) v.innerHTML = empty("Couldn't load settings", esc(e.message)); return; }
+    if (my !== routeSeq) return;
+    let prov = A.provider;
+    const list = (x) => (x || []).join(", ");
     v.innerHTML = `
       <div class="grid g-12">
         <section class="card span-7">
           <h2>Your AI</h2><p class="hint" style="margin:4px 0 12px">Pick any provider. You can change it at any time.</p>
-          <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${state.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div>
-          <div id="pf">${providerFields()}</div>
+          <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${prov === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div>
+          <div id="pf">${providerFields(prov, A)}</div>
           <div class="row2">
-            <div class="field"><label for="m1">Model for scoring jobs</label><input id="m1" value="a small, cheap model"><span class="hint">Runs most often</span></div>
-            <div class="field"><label for="m2">Model for writing</label><input id="m2" value="your strongest model"><span class="hint">Resumes and messages</span></div>
+            <div class="field"><label for="pin">Price per million input tokens (USD)</label><input id="pin" type="number" step="0.01" min="0" value="${A.price_in_per_mtok_usd}"></div>
+            <div class="field"><label for="pout">Price per million output tokens (USD)</label><input id="pout" type="number" step="0.01" min="0" value="${A.price_out_per_mtok_usd}"></div>
           </div>
-          <button class="btn" id="test">Test the connection</button>
+          <p class="hint" style="margin:-6px 0 12px">Only used for the cost estimate. Copy it from your provider's pricing page; leave 0 for local models.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="saveAi">Save</button><button class="btn" id="test">Test the connection</button></div>
         </section>
 
         <section class="card span-5">
           <h2>Daily goal and budget</h2>
           <div class="field" style="margin-top:12px"><label for="mode">Each day, I want to</label>
-            <select id="mode"><option>review a set number of picks</option><option>apply to a set number of jobs</option><option>only hear about exceptional matches (85+)</option></select></div>
+            <select id="mode"><option value="pick">review a set number of picks</option><option value="apply">apply to a set number of jobs</option><option value="exceptional">only hear about exceptional matches (85+)</option></select></div>
           <div class="row2">
-            <div class="field"><label for="n">How many</label><input id="n" type="number" min="1" max="50" value="${D.today.goalTarget}"></div>
-            <div class="field"><label for="b">Daily token budget</label><input id="b" type="number" step="5000" value="${D.usage.budgetDaily}"></div>
+            <div class="field"><label for="n">How many</label><input id="n" type="number" min="1" max="50" value="${Pr.goal_target}"></div>
+            <div class="field"><label for="b">Daily token budget</label><input id="b" type="number" step="5000" min="0" value="${A.daily_token_budget}"></div>
+            <div class="field"><label for="run">Run the agent at</label><input id="run" type="time" value="${esc(Pr.run_time)}"></div>
+            <div class="field"><label for="ms">Strong match from score</label><input id="ms" type="number" min="40" max="95" value="${Pr.min_score}"></div>
           </div>
-          <div class="field"><label for="run">Run the agent at</label><input id="run" type="time" value="07:30"></div>
+          <button class="btn btn-primary" id="saveGoal">Save</button>
         </section>
 
         <section class="card span-7">
           <h2>What you're looking for</h2>
-          <div class="field" style="margin-top:12px"><label for="roles">Roles</label><input id="roles" value="Manual testing, Functional testing, QA engineer"><span class="hint">The agent suggests changes when your applications drift. It never changes this without asking.</span></div>
+          <div class="field" style="margin-top:12px"><label for="roles">Roles</label><input id="roles" value="${esc(list(Pr.roles))}" placeholder="e.g. QA engineer, test automation"><span class="hint">Comma separated. I suggest changes when your applications drift, and never change this without asking.</span></div>
           <div class="row2">
-            <div class="field"><label for="cities">Cities</label><input id="cities" value="${D.user.preferredCities.join(", ")}"></div>
-            <div class="field"><label for="ctc">Expected CTC</label><input id="ctc" value="${D.user.expectedCtc}"></div>
-            <div class="field"><label for="np">Notice period (days)</label><input id="np" type="number" value="${D.user.noticeDays}"></div>
-            <div class="field"><label for="bl">Never show me</label><input id="bl" placeholder="Company names, comma separated"></div>
+            <div class="field"><label for="cities">Cities</label><input id="cities" value="${esc(list(Pr.cities))}" placeholder="Bengaluru, Chennai, Remote"></div>
+            <div class="field"><label for="ctc">Expected CTC (LPA)</label><input id="ctc" type="number" step="0.5" value="${Pr.expected_ctc_lpa ?? ""}"></div>
+            <div class="field"><label for="np">Notice period (days)</label><input id="np" type="number" value="${Pr.notice_days ?? ""}"></div>
+            <div class="field"><label for="yrs">Years of experience</label><input id="yrs" type="number" step="0.5" value="${Pr.experience_years ?? ""}"></div>
+            <div class="field"><label for="bl">Never show me</label><input id="bl" value="${esc(list(Pr.blacklist))}" placeholder="Company names, comma separated"></div>
+            <div class="field"><label for="cty">Job market</label><select id="cty"><option value="in">India</option><option value="de">Germany</option><option value="gb">United Kingdom</option><option value="us">United States</option></select></div>
           </div>
+          <button class="btn btn-primary" id="savePrefs">Save</button>
         </section>
 
         <section class="card span-5">
           <h2>Where to look</h2>
-          <div style="margin-top:6px">
-            ${sw("Web search", "Public job listings found through search, like a person would.", true)}
-            ${sw("Company career pages", "The companies' own sites. Applications always go here.", true)}
-            ${sw("Job-alert email", "Read-only, job emails only. Tracks confirmations and interview invites.", state.emailOn, "email")}
-            <div class="switch"><div><b>LinkedIn and Naukri</b><p>Not searched automatically: their terms ban bots, and your account could be restricted. Paste links in the job feed instead.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div>
-          </div>
+          <div class="switch"><div><b>Company career pages</b><p>The companies' own job boards, through their public APIs. Applications always go here.</p></div><input type="checkbox" class="toggle" id="cpOn" aria-label="Company career pages" ${S.career_pages.enabled ? "checked" : ""}></div>
+          <div class="field"><label for="cps">Companies to watch</label><textarea id="cps" style="min-height:90px" placeholder="greenhouse:companyname&#10;lever:companyname&#10;ashby:companyname&#10;smartrecruiters:CompanyName">${esc((S.career_pages.companies || []).join("\n"))}</textarea>
+            <span class="hint">One per line. The name is the last part of the company's jobs page address, e.g. boards.greenhouse.io/<b>name</b> or jobs.lever.co/<b>name</b>.</span></div>
+          <div class="switch"><div><b>Adzuna job search</b><p>Official API with Indian listings. Free key at developer.adzuna.com.</p></div><input type="checkbox" class="toggle" id="azOn" aria-label="Adzuna" ${S.adzuna.enabled ? "checked" : ""}></div>
+          <div class="row2"><div class="field"><label for="azId">App ID</label><input id="azId" value="${esc(S.adzuna.app_id || "")}"></div>
+            <div class="field"><label for="azKey">App key</label><input id="azKey" type="password" autocomplete="off" placeholder="${S.adzuna.has_key ? "Saved" : "Paste key"}"></div></div>
+          <button class="btn btn-primary" id="saveSrc">Save sources</button>
+          <div class="switch" style="margin-top:10px"><div><b>LinkedIn and Naukri</b><p>Not searched automatically: their terms ban bots, and your account could be restricted. Paste links in the job feed instead.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div>
         </section>
 
-        <section class="card span-12">
+        <section class="card span-7" id="emailCard">
+          <h2>Job emails (optional, read-only)</h2>
+          ${S.email.connected ? `<p style="margin:8px 0">Connected: <b>${esc(S.email.user)}</b>. Read-only, job-related emails only.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="scan">Check now</button><button class="btn" id="disc" style="color:var(--critical)">Disconnect and delete access</button></div>`
+          : `<p class="hint" style="margin:4px 0 10px">Lets the board update itself when a company confirms your application or invites you to an interview. Read-only: I can't send, delete or change any email. For Gmail, create an app password in your Google account (2-step verification must be on) and use it here, not your normal password.</p>
+            <div class="row2"><div class="field"><label for="eh">IMAP server</label><input id="eh" value="${esc(S.email.host || "imap.gmail.com")}"></div><div class="field"><label for="eu">Email address</label><input id="eu" type="email" value="${esc(S.email.user || "")}"></div></div>
+            <div class="field"><label for="ep">App password</label><input id="ep" type="password" autocomplete="off"></div>
+            <button class="btn btn-primary" id="conn">Connect, read-only</button>`}
+        </section>
+
+        <section class="card span-5">
           <h2>What Seekwise never does</h2>
           <ul class="never" style="margin-top:10px">
-            <li>Ask for or store your passwords, or keep login sessions for job sites.</li>
+            <li>Ask for or store your passwords for job sites, or keep login sessions for them.</li>
             <li>Run bots on sites that forbid them.</li>
             <li>Press Submit on an application. You always do.</li>
             <li>Add a skill or experience you haven't confirmed.</li>
-            <li>Send your data anywhere except the AI provider you picked above.</li>
+            <li>Send your data anywhere except the AI provider you picked.</li>
           </ul>
-          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn" data-x>Export my data</button><button class="btn" data-x style="color:var(--critical)">Delete everything</button></div>
+          <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center"><a class="btn" href="/api/export">Export my data</a>
+            <input id="delc" placeholder="Type DELETE" aria-label="Type DELETE to confirm" style="width:120px;border:1px solid var(--line);border-radius:10px;padding:7px 10px"><button class="btn" id="del" style="color:var(--critical)">Delete everything</button></div>
         </section>
       </div>`;
-    $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { state.provider = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(); }));
-    $("#test").addEventListener("click", () => toast("Connection tests arrive with the backend. This is the prototype."));
-    $("#n").addEventListener("change", (e) => { D.today.goalTarget = Math.max(1, +e.target.value || 1); toast(`Daily goal set to ${D.today.goalTarget}`); });
-    const em = $('input[data-sw="email"]');
-    if (em) em.addEventListener("change", () => { state.emailOn = em.checked; toast(em.checked ? "Email connected, read-only" : "Email disconnected. Stored access deleted."); });
-    $$("[data-x]", v).forEach((b) => b.addEventListener("click", () => toast("Available once the backend is connected")));
+
+    $("#mode").value = Pr.goal_mode; $("#cty").value = Pr.country || "in";
+    $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(prov, A); }));
+    $("#saveAi").addEventListener("click", async () => {
+      const body = { provider: prov, price_in_per_mtok_usd: +$("#pin").value || 0, price_out_per_mtok_usd: +$("#pout").value || 0 };
+      if ($("#m1")) { body.model_fast = $("#m1").value.trim(); body.model_write = $("#m2").value.trim(); }
+      if ($("#url")) body.base_url = $("#url").value.trim();
+      if ($("#key") && $("#key").value.trim()) body.api_key = $("#key").value.trim();
+      const r = await act(() => api("POST", "/api/settings/ai", body), "AI settings saved");
+      if (r) { await refresh(); }
+    });
+    $("#test").addEventListener("click", async (e) => { e.target.disabled = true; await act(() => api("POST", "/api/settings/ai/test")); e.target.disabled = false; });
+    $("#saveGoal").addEventListener("click", async () => {
+      await act(() => api("POST", "/api/settings/ai", { daily_token_budget: +$("#b").value || 0 }));
+      const r = await act(() => api("POST", "/api/preferences", { goal_mode: $("#mode").value, goal_target: $("#n").value, run_time: $("#run").value || "07:30", min_score: $("#ms").value }), "Saved");
+      if (r) refresh();
+    });
+    $("#savePrefs").addEventListener("click", async () => {
+      const r = await act(() => api("POST", "/api/preferences", { roles: $("#roles").value, cities: $("#cities").value, expected_ctc_lpa: $("#ctc").value, notice_days: $("#np").value, experience_years: $("#yrs").value, blacklist: $("#bl").value, country: $("#cty").value }), "Saved. The next run uses these.");
+      if (r) refresh();
+    });
+    $("#saveSrc").addEventListener("click", async () => {
+      const r = await act(() => api("POST", "/api/settings/sources", { career_pages: { enabled: $("#cpOn").checked, companies: $("#cps").value }, adzuna: { enabled: $("#azOn").checked, app_id: $("#azId").value.trim(), key: $("#azKey").value.trim() } }), "Sources saved");
+      if (r) refresh();
+    });
+    $("#conn")?.addEventListener("click", async (e) => {
+      e.target.disabled = true; e.target.textContent = "Connecting...";
+      const r = await act(() => api("POST", "/api/email/connect", { host: $("#eh").value.trim(), user: $("#eu").value.trim(), password: $("#ep").value }));
+      if (r) refresh(); else { e.target.disabled = false; e.target.textContent = "Connect, read-only"; }
+    });
+    $("#scan")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      const r = await act(() => api("POST", "/api/email/scan"));
+      if (r) toast(`Checked: ${r.received} confirmations, ${r.interview} interviews, ${r.moved} applications moved`);
+      e.target.disabled = false; refresh();
+    });
+    $("#disc")?.addEventListener("click", async () => { const r = await act(() => api("POST", "/api/email/disconnect")); if (r) refresh(); });
+    $("#del").addEventListener("click", async () => {
+      const r = await act(() => api("POST", "/api/reset", { confirm: $("#delc").value.trim() }));
+      if (r) { location.hash = "#/setup"; refresh(); }
+    });
   }
-  function sw(title, text, on, key, disabled) {
-    return `<div class="switch"><div><b>${title}</b><p>${text}</p></div><input type="checkbox" class="toggle" aria-label="${title}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""} ${key ? `data-sw="${key}"` : ""}></div>`;
+  function settingsDemo(v) {
+    v.innerHTML = `
+      ${note("This is the demo", "Settings are saved when Seekwise runs on your computer: run <b>python run.py</b> in the project folder and the dashboard opens with your own data.")}
+      <div class="grid g-12" style="margin-top:16px">
+        <section class="card span-7"><h2>Your AI</h2><p class="hint" style="margin:4px 0 12px">Pick any provider. You can change it at any time.</p>
+          <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${ui.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div>
+          <div id="pf">${providerFields(ui.provider)}</div></section>
+        <section class="card span-5"><h2>Where to look</h2>
+          ${["Company career pages|The companies' own job boards, through their public APIs.|1", "Adzuna job search|Official API with Indian listings.|1", "Job emails|Optional, read-only, job emails only.|0"].map((s) => { const [t, d, on] = s.split("|"); return `<div class="switch"><div><b>${t}</b><p>${d}</p></div><input type="checkbox" class="toggle" aria-label="${t}" ${on === "1" ? "checked" : ""}></div>`; }).join("")}
+          <div class="switch"><div><b>LinkedIn and Naukri</b><p>Not searched automatically: their terms ban bots, and your account could be restricted. Paste links instead.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div></section>
+        <section class="card span-12"><h2>What Seekwise never does</h2><ul class="never" style="margin-top:10px">
+          <li>Ask for or store your passwords for job sites, or keep login sessions for them.</li><li>Run bots on sites that forbid them.</li>
+          <li>Press Submit on an application. You always do.</li><li>Add a skill or experience you haven't confirmed.</li>
+          <li>Send your data anywhere except the AI provider you picked.</li></ul></section>
+      </div>`;
+    $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { ui.provider = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(ui.provider); }));
   }
 
   // ---------- first-time setup ----------
   const steps = ["About you", "What you want", "Your AI", "Email (optional)", "Daily goal"];
-  function setup(v) {
-    const s = state.setupStep;
+  const setupState = { profile: null, prefs: null, ai: null, goal: "pick" };
+  async function setup(v) {
+    const s = ui.setupStep;
+    const my = routeSeq;
+    if (LIVE && s === 1 && !setupState.prefs) { try { setupState.prefs = await api("GET", "/api/preferences"); } catch { setupState.prefs = {}; } }
+    if (LIVE && s === 2 && !setupState.ai) { try { setupState.ai = await api("GET", "/api/settings/ai"); ui.provider = setupState.ai.provider === "demo" ? "openai" : setupState.ai.provider; } catch { setupState.ai = {}; } }
+    if (my !== routeSeq) return;
+    const P_ = setupState.prefs || {};
+    const roleHint = setupState.profile?.meta?.roles_guess?.join(", ");
     const body = [
-      `<h2>Tell me about yourself, once</h2><p class="hint" style="margin:4px 0 14px">Upload your current resume, or just write about your experience. I'll build your profile from it and show it to you before using it.</p>
-       <div class="drop">${icon("resume", 28)}<p style="margin-top:6px"><b>Drop your resume here</b> or <label style="color:var(--primary);cursor:pointer;text-decoration:underline">browse<input type="file" accept=".pdf,.docx,.txt" hidden></label></p><p class="hint">PDF, Word or text. It stays on this computer.</p></div>
+      `<h2>Tell me about yourself, once</h2><p class="hint" style="margin:4px 0 14px">Upload your current resume, or just write about your experience. I'll pull out the facts and show them to you under My profile.</p>
+       <label class="drop" id="drop">${icon("resume", 28)}<p style="margin-top:6px"><b>Drop your resume here</b> or <span style="color:var(--primary);text-decoration:underline;cursor:pointer">browse</span></p><p class="hint" id="fname">PDF, Word or text. It stays on this computer.</p><input type="file" id="file" accept=".pdf,.docx,.txt,.md" hidden></label>
        <p class="or">or</p>
-       <div class="field"><label for="about">Write it in your own words</label><textarea id="about" placeholder="I'm a QA engineer with 4 years of experience in functional and API testing..."></textarea></div>`,
+       <div class="field"><label for="about">Write it in your own words</label><textarea id="about" placeholder="I'm a QA engineer with 4 years of experience in functional and API testing..."></textarea></div>
+       ${setupState.profile ? `<p class="hint" style="color:var(--good-text)">Saved ${setupState.profile.facts} facts, including ${setupState.profile.skills.length} skills: ${esc(setupState.profile.skills.slice(0, 8).join(", "))}${setupState.profile.skills.length > 8 ? "..." : ""}</p>` : ""}`,
       `<h2>What are you looking for?</h2><p class="hint" style="margin:4px 0 14px">Rough answers are fine. I'll learn from what you actually apply to, and ask before changing anything.</p>
-       <div class="field"><label for="r">Roles</label><input id="r" placeholder="e.g. QA engineer, test automation"></div>
-       <div class="row2"><div class="field"><label for="c">Cities</label><input id="c" placeholder="Bengaluru, Chennai, Remote"></div><div class="field"><label for="e">Expected CTC</label><input id="e" placeholder="e.g. 14–18 LPA"></div>
-       <div class="field"><label for="np2">Notice period (days)</label><input id="np2" type="number" placeholder="60"></div><div class="field"><label for="ty">Company type</label><select id="ty"><option>Any</option><option>Product companies</option><option>Service companies</option><option>Startups</option><option>Global capability centres</option></select></div></div>`,
-      `<h2>Connect your AI</h2><p class="hint" style="margin:4px 0 14px">Use the AI you already have. A local model keeps everything on your computer.</p>
-       <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${state.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><div id="pf">${providerFields()}</div>`,
+       <div class="field"><label for="r">Roles</label><input id="r" value="${esc((P_.roles || []).join(", "))}" placeholder="${esc(roleHint || "e.g. QA engineer, test automation")}">${roleHint ? `<span class="hint">From your resume I'd guess: ${esc(roleHint)}</span>` : ""}</div>
+       <div class="row2"><div class="field"><label for="c">Cities</label><input id="c" value="${esc((P_.cities || []).join(", "))}" placeholder="Bengaluru, Chennai, Remote"></div><div class="field"><label for="e">Expected CTC (LPA)</label><input id="e" type="number" step="0.5" value="${P_.expected_ctc_lpa ?? ""}" placeholder="e.g. 14"></div>
+       <div class="field"><label for="np2">Notice period (days)</label><input id="np2" type="number" value="${P_.notice_days ?? ""}" placeholder="60"></div><div class="field"><label for="yr">Years of experience</label><input id="yr" type="number" step="0.5" value="${P_.experience_years ?? ""}"></div></div>`,
+      `<h2>Connect your AI</h2><p class="hint" style="margin:4px 0 14px">Use the AI you already have. A local model keeps everything on your computer. You can also stay in demo mode and connect one later.</p>
+       <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${ui.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><div id="pf">${providerFields(ui.provider, setupState.ai || {})}</div>`,
       `<h2>Let me read your job emails? (optional)</h2><p class="hint" style="margin:4px 0 4px">You can skip this. Everything else works without it.</p>
        <div class="benefits">
          <div class="benefit"><b>Applications confirmed</b>When a company says "we received your application", the board updates itself.</div>
-         <div class="benefit"><b>Interview invites</b>Moved to Interview automatically, with the date.</div>
-         <div class="benefit"><b>Job alerts</b>Alerts you set up on job sites become matches here.</div>
+         <div class="benefit"><b>Interview invites</b>Moved to Interview automatically.</div>
+         <div class="benefit"><b>Job alerts</b>I tell you when alerts arrive, so you can paste the good ones.</div>
        </div>
-       <div class="promise"><b>What I promise</b><ul><li>Read-only. I can't send, delete or change any email.</li><li>Only job-related emails. Everything else is ignored.</li><li>Processed on this computer.</li><li>Disconnect any time in Settings. That deletes my access.</li></ul></div>
-       <p class="hint" style="margin-top:10px">Tip: a separate email address just for job alerts keeps your personal inbox out of it entirely.</p>
+       <div class="promise"><b>What I promise</b><ul><li>Read-only. I can't send, delete or change any email.</li><li>Only job-related emails. Everything else is ignored and not stored.</li><li>Processed on this computer.</li><li>Disconnect any time in Settings. That deletes my access.</li></ul></div>
+       <p class="hint" style="margin-top:10px">Tip: a separate email address just for job alerts keeps your personal inbox out of it entirely. For Gmail, use an app password, not your normal password.</p>
+       <div id="emailForm" style="margin-top:12px" hidden>
+         <div class="row2"><div class="field"><label for="eh">IMAP server</label><input id="eh" value="imap.gmail.com"></div><div class="field"><label for="eu">Email address</label><input id="eu" type="email"></div></div>
+         <div class="field"><label for="ep">App password</label><input id="ep" type="password" autocomplete="off"></div>
+       </div>
        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-primary" data-email="yes">Connect email, read-only</button><button class="btn" data-email="no">Skip for now</button></div>`,
       `<h2>How much do you want each day?</h2><p class="hint" style="margin:4px 0 14px">You can change this whenever you like.</p>
        <div class="providers" role="group" aria-label="Daily goal">
-         <button class="provider" aria-pressed="true" data-g><b>Pick 5 for me</b><span>A short daily list to review</span></button>
-         <button class="provider" aria-pressed="false" data-g><b>Help me apply to 10</b><span>Resumes and forms ready</span></button>
-         <button class="provider" aria-pressed="false" data-g><b>Only the best</b><span>Matches of 85 and above</span></button>
+         <button class="provider" aria-pressed="${setupState.goal === "pick"}" data-g="pick"><b>Pick 5 for me</b><span>A short daily list to review</span></button>
+         <button class="provider" aria-pressed="${setupState.goal === "apply"}" data-g="apply"><b>Help me apply to 10</b><span>Resumes ready to submit</span></button>
+         <button class="provider" aria-pressed="${setupState.goal === "exceptional"}" data-g="exceptional"><b>Only the best</b><span>Matches of 85 and above</span></button>
        </div>
-       <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for passwords.</li><li>Every AI call and its cost is shown in AI usage.</li></ul></div>`,
+       <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for job-site passwords.</li><li>Every AI call and its cost is shown in AI usage.</li><li>To find jobs, add companies or an Adzuna key under Settings, Where to look.</li></ul></div>`,
     ][s];
     v.innerHTML = `<div class="setup">
+      ${!LIVE ? `<div style="margin-bottom:14px">${note("Demo walk-through", "Nothing is saved here. Run Seekwise on your computer to set it up for real.")}</div>` : ""}
       <ol class="steps">${steps.map((t, i) => `<li ${i === s ? 'aria-current="step"' : ""} class="${i < s ? "done" : ""}"><span>${i < s ? "✓" : i + 1}</span>${t}</li>`).join("")}</ol>
       <section class="card">${body}
         <div class="nav-steps"><button class="btn" id="back" ${s === 0 ? "disabled" : ""}>Back</button><button class="btn btn-primary" id="next" ${s === 3 ? "hidden" : ""}>${s === steps.length - 1 ? "Start my search" : "Continue"}</button></div>
       </section></div>`;
-    $("#back").addEventListener("click", () => { state.setupStep = Math.max(0, s - 1); setup(v); });
-    $("#next").addEventListener("click", () => {
-      if (s === steps.length - 1) { state.setupStep = 0; toast("Profile saved. The first run starts now."); location.hash = "#/overview"; runAgent(); return; }
-      state.setupStep = s + 1; setup(v);
+
+    const go = (n) => { ui.setupStep = n; setup(v); };
+    $("#back").addEventListener("click", () => go(Math.max(0, s - 1)));
+    const file = $("#file");
+    if (file) {
+      file.addEventListener("change", () => { $("#fname").textContent = file.files[0] ? `Selected: ${file.files[0].name}` : ""; });
+      const drop = $("#drop");
+      drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.style.borderColor = "var(--primary)"; });
+      drop.addEventListener("dragleave", () => { drop.style.borderColor = ""; });
+      drop.addEventListener("drop", (e) => { e.preventDefault(); drop.style.borderColor = ""; if (e.dataTransfer.files[0]) { file.files = e.dataTransfer.files; $("#fname").textContent = `Selected: ${file.files[0].name}`; } });
+    }
+    $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { ui.provider = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(ui.provider, setupState.ai || {}); }));
+    $$("[data-g]", v).forEach((b) => b.addEventListener("click", () => { setupState.goal = b.dataset.g; $$("[data-g]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
+    $$("[data-email]", v).forEach((b) => b.addEventListener("click", async () => {
+      if (b.dataset.email === "no") { toast("Skipped. You can connect it later in Settings."); go(4); return; }
+      const form = $("#emailForm");
+      if (form.hidden) { form.hidden = false; b.textContent = "Connect"; $("#eu").focus(); return; }
+      if (!LIVE) { toast("Demo only: nothing connected"); go(4); return; }
+      b.disabled = true;
+      const r = await act(() => api("POST", "/api/email/connect", { host: $("#eh").value.trim(), user: $("#eu").value.trim(), password: $("#ep").value }));
+      b.disabled = false;
+      if (r) go(4);
+    }));
+    $("#next").addEventListener("click", async (e) => {
+      const btn = e.target;
+      if (!LIVE) {
+        if (s === steps.length - 1) { ui.setupStep = 0; toast("Demo only. Run Seekwise on your computer to start for real."); location.hash = "#/overview"; return; }
+        go(s + 1); return;
+      }
+      btn.disabled = true;
+      let ok = true;
+      if (s === 0) {
+        const f = $("#file").files[0], text = $("#about").value.trim();
+        if (f || text) {
+          const fd = new FormData();
+          if (f) fd.append("file", f); else fd.append("text", text);
+          btn.textContent = "Reading your resume...";
+          const r = await act(() => api("POST", "/api/profile/resume", fd, true), " ");
+          if (r) { setupState.profile = r; toast(`Saved ${r.facts} facts from your resume`); } else ok = false;
+        } else if (!setupState.profile && !D.setupDone) { toast("Upload your resume or write a few lines first"); ok = false; }
+      } else if (s === 1) {
+        const roles = $("#r").value.trim() || roleHint || "";
+        const r = await act(() => api("POST", "/api/preferences", { roles, cities: $("#c").value, expected_ctc_lpa: $("#e").value, notice_days: $("#np2").value, experience_years: $("#yr").value }), " ");
+        ok = !!r; if (r) setupState.prefs = r.preferences;
+      } else if (s === 2) {
+        const body = { provider: ui.provider };
+        if ($("#m1")) { body.model_fast = $("#m1").value.trim(); body.model_write = $("#m2").value.trim(); }
+        if ($("#url")) body.base_url = $("#url").value.trim();
+        if ($("#key")?.value.trim()) body.api_key = $("#key").value.trim();
+        const r = await act(() => api("POST", "/api/settings/ai", body), " ");
+        ok = !!r;
+        if (r && ui.provider !== "demo") { btn.textContent = "Testing..."; const t = await act(() => api("POST", "/api/settings/ai/test")); ok = !!t; }
+      } else if (s === 4) {
+        const target = setupState.goal === "apply" ? 10 : 5;
+        const r = await act(() => api("POST", "/api/preferences", { goal_mode: setupState.goal, goal_target: target }), " ");
+        if (r) {
+          ui.setupStep = 0;
+          await runAgent();
+          location.hash = "#/overview";
+          return;
+        }
+        ok = false;
+      }
+      btn.disabled = false;
+      if (ok) go(s + 1); else btn.textContent = s === steps.length - 1 ? "Start my search" : "Continue";
     });
-    $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { state.provider = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(); }));
-    $$("[data-g]", v).forEach((b) => b.addEventListener("click", () => $$("[data-g]", v).forEach((x) => x.setAttribute("aria-pressed", x === b))));
-    $$("[data-email]", v).forEach((b) => b.addEventListener("click", () => { state.emailOn = b.dataset.email === "yes"; toast(state.emailOn ? "Email connected, read-only" : "Skipped. You can connect it later in Settings."); state.setupStep = s + 1; setup(v); }));
   }
 
-  // ---------- run agent (simulated) ----------
-  function runAgent() {
+  // ---------- run the agent ----------
+  function updatePill() {
+    const pill = $("#agentPill"), txt = $("#agentText");
+    const a = D.agent || {};
+    if (a.running) { pill.classList.add("running"); txt.textContent = `Agent running: ${a.phase || "working"}`; }
+    else { pill.classList.remove("running"); txt.textContent = `Agent idle, next run ${D.today.nextRun.replace(/^Today, |^Tomorrow, /, (m) => m.toLowerCase())}`; }
+  }
+  async function runAgent() {
     const pill = $("#agentPill"), txt = $("#agentText"), btn = $("#runNow");
     if (pill.classList.contains("running")) return;
-    const phases = ["Searching the web and career pages", "Removing duplicates and filtering (no AI)", "Scoring 9 new postings with AI", "Done"];
-    pill.classList.add("running"); btn.disabled = true;
-    phases.forEach((p, i) => setTimeout(() => {
-      txt.textContent = i < phases.length - 1 ? `Agent running: ${p}` : "Agent idle, next run tomorrow 07:30";
-      if (i === phases.length - 1) {
-        pill.classList.remove("running"); btn.disabled = false;
-        addLog("score", "Manual run: 9 new postings, 7 filtered out without AI, 2 scored. 1 strong match.", 3120);
-        toast("Run finished: 1 new strong match");
-        if (location.hash.includes("log")) route();
-      }
-    }, i * 1300));
+    if (!LIVE) {
+      const phases = ["Searching career pages and Adzuna", "Removing duplicates and filtering (no AI)", "Scoring 9 new postings with AI", "Done"];
+      pill.classList.add("running"); btn.disabled = true;
+      phases.forEach((p, i) => setTimeout(() => {
+        txt.textContent = i < phases.length - 1 ? `Agent running: ${p}` : "Agent idle, next run tomorrow 07:30";
+        if (i === phases.length - 1) {
+          pill.classList.remove("running"); btn.disabled = false;
+          D.log.unshift({ time: "Just now", kind: "score", text: "Manual run: 9 new postings, 7 filtered out without AI, 2 scored. 1 strong match.", tokens: 3120 });
+          toast("Demo run finished: 1 new strong match");
+          if (location.hash.includes("log")) route();
+        }
+      }, i * 1300));
+      return;
+    }
+    const r = await act(() => api("POST", "/api/agent/run"), " ");
+    if (!r) return;
+    pill.classList.add("running"); btn.disabled = true; txt.textContent = "Agent running: starting";
+    await new Promise((resolve) => {
+      const poll = async () => {
+        try {
+          const st = await api("GET", "/api/status");
+          if (st.agent.running) { txt.textContent = `Agent running: ${st.agent.phase || "working"}`; setTimeout(poll, 1200); return; }
+        } catch { /* server restarting */ }
+        resolve();
+      };
+      setTimeout(poll, 800);
+    });
+    btn.disabled = false;
+    try { const last = await api("GET", "/api/agent/last"); if (last.message) toast(last.message); } catch { }
+    await refresh();
   }
 
   // ---------- boot ----------
+  async function boot() {
+    if (location.protocol.startsWith("http")) {
+      try {
+        const r = await fetch("/api/dashboard", { headers: { Accept: "application/json" } });
+        if (r.ok && (r.headers.get("content-type") || "").includes("json")) { D = await r.json(); LIVE = true; }
+      } catch { /* no backend: demo */ }
+    }
+    document.body.classList.toggle("is-live", LIVE);
+    if (LIVE && !D.setupDone && !location.hash.startsWith("#/setup")) location.hash = "#/setup";
+    route();
+    if (LIVE) setInterval(async () => { if (document.hidden || $("#agentPill").classList.contains("running")) return; try { D = await api("GET", "/api/dashboard"); updatePill(); } catch { } }, 60000);
+  }
   $("#runNow").addEventListener("click", runAgent);
   window.addEventListener("hashchange", route);
   let rt;
-  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => currentRender && currentRender($("#view")), 150); });
-  route();
+  window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (currentRender === overview || currentRender === usage) currentRender($("#view")); }, 150); });
+  boot();
 })();
