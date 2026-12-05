@@ -871,7 +871,8 @@
     const pill = $("#agentPill"), txt = $("#agentText");
     const a = D.agent || {};
     if (a.running) { pill.classList.add("running"); txt.textContent = `Agent running: ${a.phase || "working"}`; }
-    else { pill.classList.remove("running"); txt.textContent = `Agent idle, next run ${D.today.nextRun.replace(/^Today, |^Tomorrow, /, (m) => m.toLowerCase())}`; }
+    else if (LIVE && !D.setupDone) { pill.classList.remove("running"); pill.classList.add("waiting"); txt.textContent = "Agent waiting: finish setup to start"; }
+    else { pill.classList.remove("running", "waiting"); txt.textContent = `Agent idle, next run ${D.today.nextRun.replace(/^Today, |^Tomorrow, /, (m) => m.toLowerCase())}. Runs while Seekwise is open.`; }
   }
   async function runAgent() {
     const pill = $("#agentPill"), txt = $("#agentText"), btn = $("#runNow");

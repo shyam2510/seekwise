@@ -63,6 +63,7 @@ a { color: var(--primary); }
 .sub { color: var(--muted); margin-top: 2px; }
 .agent-pill { display: inline-flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-size: 0.86rem; color: var(--muted); white-space: nowrap; }
 .agent-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.agent-pill.waiting .dot { background: var(--faint); }
 .agent-pill.running .dot { background: var(--marigold); animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 #view { padding: 18px 32px 48px; outline: none; }
