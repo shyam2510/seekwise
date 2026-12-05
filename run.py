@@ -19,6 +19,26 @@ if sys.version_info < (3, 10):
 sys.path.insert(0, str(Path(__file__).resolve().parent / "backend"))
 
 
+def port_state(host: str, port: int) -> str:
+    """'free', 'seekwise' (already running there) or 'busy' (another program)."""
+    import json
+    import socket
+    import urllib.request
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((host, port))
+            return "free"
+        except OSError:
+            pass
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=2) as r:
+            if "agent" in json.loads(r.read().decode()):
+                return "seekwise"
+    except Exception:
+        pass
+    return "busy"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Seekwise job-search agent")
     ap.add_argument("--port", type=int, default=8000)
@@ -32,11 +52,29 @@ def main() -> None:
     except ImportError as e:
         sys.exit(f"Missing package ({e.name}). Run:  pip install -r requirements.txt")
 
-    url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}"
-    print(f"\n  Seekwise is running at {url}\n  Your data stays in the 'data' folder next to this file.\n  Press Ctrl+C to stop.\n")
+    port = args.port
+    for candidate in range(args.port, args.port + 10):
+        state = port_state(args.host, candidate)
+        if state == "seekwise":
+            url = f"http://localhost:{candidate}"
+            print(f"\n  Seekwise is already running at {url}. Opening it in your browser.\n"
+                  "  (Only one Seekwise window is needed. You can close this one.)\n")
+            if not args.no_browser:
+                webbrowser.open(url)
+            return
+        if state == "free":
+            port = candidate
+            break
+    else:
+        sys.exit(f"Ports {args.port}-{args.port + 9} are all in use. Start with another port, e.g.  python run.py --port 8800")
+
+    url = f"http://localhost:{port}"
+    if port != args.port:
+        print(f"\n  Port {args.port} is used by another program, so Seekwise uses {port} instead.")
+    print(f"\n  Seekwise is running at {url}\n  Your data stays in the 'data' folder next to this file.\n  Keep this window open; the daily run happens while it is open.\n  Press Ctrl+C to stop.\n")
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(create_app(), host=args.host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":
