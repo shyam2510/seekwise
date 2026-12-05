@@ -1,4 +1,4 @@
-# Seekwise: your job-search agent, on your own laptop
+# Seekwise: search wisely for your next job
 
 Seekwise is a local-first, bring-your-own-AI job-search agent with a dashboard. You give it your resume once. Every day it looks for roles that fit, filters them without spending a single token, scores the shortlist with the AI you choose, tailors your resume for a role **without inventing anything**, drafts LinkedIn notes, and keeps an application board up to date. It also notices when what you apply to drifts from what you said you wanted, and asks you before changing course.
 

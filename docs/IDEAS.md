@@ -74,6 +74,8 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 
 ## Added while building
 
+**Name:** Seekwise, "search wisely": Python does the cheap work, the AI only what needs judgement, and you make the decisions.
+
 | # | Idea | Status |
 |---|------|--------|
 | 35 | Demo mode: the whole app works with no AI key (rule-based), so anyone can try it | Built |
@@ -84,6 +86,5 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 
 ## Open questions
 
-- Final product name (working name: **Seekwise**).
 - Browser extension for LinkedIn, or keep paste-a-link only?
 - PDF export of tailored resumes (Word export works now).
