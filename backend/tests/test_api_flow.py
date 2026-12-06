@@ -87,3 +87,12 @@ def test_email_classifier_and_stage_moves(client):
 def test_reset_requires_confirmation(client):
     assert client.post("/api/reset", json={}).status_code == 400
     assert client.post("/api/reset", json={"confirm": "DELETE"}).json()["ok"]
+
+
+def test_email_setup_is_simple_and_errors_are_plain():
+    assert emailwatch.guess_host("Someone@Gmail.com") == "imap.gmail.com"
+    assert emailwatch.guess_host("me@company.in") == "imap.company.in"
+    msg = emailwatch.friendly_login_error("imap.gmail.com", Exception("[ALERT] Application-specific password required"))
+    assert "2-Step Verification" in msg
+    assert "didn't work" in emailwatch.friendly_login_error("imap.gmail.com", Exception("[AUTHENTICATIONFAILED] Invalid credentials"))
+    assert not emailwatch.connect(None, None, "not-an-email", "x")["ok"]

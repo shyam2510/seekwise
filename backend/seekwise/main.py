@@ -185,7 +185,7 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
 
     @app.post("/api/email/connect")
     def email_connect(body: dict = Body(...)):
-        return emailwatch.connect(db, body.get("host") or "imap.gmail.com", body.get("user") or "", body.get("password") or "")
+        return emailwatch.connect(db, body.get("host") or None, body.get("user") or "", body.get("password") or "")
 
     @app.post("/api/email/disconnect")
     def email_disconnect():

@@ -50,20 +50,67 @@ def _company_key(name: str) -> str:
     return words[0] if words else ""
 
 
-def connect(db: Database, host: str, user: str, password: str) -> dict[str, Any]:
+PROVIDERS = {
+    "gmail.com": "imap.gmail.com", "googlemail.com": "imap.gmail.com",
+    "outlook.com": "outlook.office365.com", "hotmail.com": "outlook.office365.com", "live.com": "outlook.office365.com",
+    "yahoo.com": "imap.mail.yahoo.com", "yahoo.co.in": "imap.mail.yahoo.com", "ymail.com": "imap.mail.yahoo.com",
+    "icloud.com": "imap.mail.me.com", "me.com": "imap.mail.me.com",
+    "zoho.com": "imap.zoho.com", "zohomail.in": "imap.zoho.in", "rediffmail.com": "imap.rediffmail.com",
+}
+
+
+def guess_host(email_address: str) -> str:
+    domain = (email_address or "").rsplit("@", 1)[-1].strip().lower()
+    return PROVIDERS.get(domain) or (f"imap.{domain}" if domain else "")
+
+
+def friendly_login_error(host: str, err: Exception) -> str:
+    text = str(err)
+    low = text.lower()
+    google = "gmail" in host
+    if "application-specific password required" in low or "web login required" in low:
+        return ("Google needs an app password here, not your normal Gmail password. "
+                "Turn on 2-Step Verification in your Google account, then use \"Get my code from Google\".")
+    if "authenticationfailed" in low or "invalid credentials" in low or "login failed" in low or "authentication failed" in low:
+        return ("That code didn't work. Create a new app password and paste it again." if google
+                else "The email address or app password didn't work. Check both and try again.")
+    if host in PROVIDERS.values() and ("getaddrinfo" in low or "timed out" in low or "unreachable" in low or "name or service" in low):
+        return f"Couldn't reach {host}. Check your internet connection and try again."
+    if "getaddrinfo" in low or "name or service not known" in low or "nodename nor servname" in low:
+        return f"Couldn't find the mail server {host}. Pick \"Other provider\" and enter your provider's IMAP server."
+    return f"Couldn't connect to {host}: {text}"
+
+
+def connect(db: Database, host: str | None, user: str, password: str) -> dict[str, Any]:
+    user = (user or "").strip()
+    password = (password or "").replace(" ", "").strip()   # Google shows the code in groups of four
+    if "@" not in user:
+        return {"ok": False, "message": "Enter your full email address."}
+    if not password:
+        return {"ok": False, "message": "Paste the app password (the 16-letter code)."}
+    host = (host or "").strip() or guess_host(user)
     try:
         m = imaplib.IMAP4_SSL(host, timeout=20)
         m.login(user, password)
         m.select("INBOX", readonly=True)
         m.logout()
     except Exception as e:
-        return {"ok": False, "message": f"Couldn't sign in to {host}: {e}. For Gmail, use an app password, not your normal password."}
+        return {"ok": False, "message": friendly_login_error(host, e)}
     where = set_secret("email_password", password)
     srcs = db.get_setting("sources") or {}
     srcs["email"] = {**srcs.get("email", {}), "enabled": True, "host": host, "user": user}
     db.set_setting("sources", srcs)
     db.log("email", f"Connected {user} read-only. Only job-related emails are read.")
-    return {"ok": True, "message": "Connected, read-only." + (" Password stored in your system keychain." if where == "keychain" else " No system keychain found; password stored in the local data folder.")}
+    found = ""
+    try:
+        res = scan(db)
+        if res.get("ok"):
+            n = sum(res[k] for k in ("received", "interview", "rejected", "offer", "alert"))
+            found = f" Found {n} job-related email{'s' if n != 1 else ''} from the last {int(srcs['email'].get('days') or 14)} days."
+    except Exception:
+        pass
+    note = "" if where == "keychain" else " (No system keychain found, so the code is kept in the local data folder.)"
+    return {"ok": True, "message": f"Connected, read-only.{found}{note}"}
 
 
 def disconnect(db: Database) -> None:

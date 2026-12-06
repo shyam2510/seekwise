@@ -33,7 +33,8 @@
   async function act(fn, okMsg) {
     try {
       const res = await fn();
-      if (okMsg || res?.message) toast(okMsg || res.message);
+      const msg = okMsg === undefined ? res?.message : okMsg.trim(); // okMsg " " means: stay quiet
+      if (msg) toast(msg);
       return res;
     } catch (e) { toast(e.message); return null; }
   }
@@ -700,6 +701,47 @@
     try { await Notification.requestPermission(); } catch { }
   }
 
+
+  // ---------- simple email connection (email address + app password) ----------
+  const MAIL = {
+    "gmail.com": ["Gmail", "imap.gmail.com"], "googlemail.com": ["Gmail", "imap.gmail.com"],
+    "outlook.com": ["Outlook", "outlook.office365.com"], "hotmail.com": ["Outlook", "outlook.office365.com"], "live.com": ["Outlook", "outlook.office365.com"],
+    "yahoo.com": ["Yahoo Mail", "imap.mail.yahoo.com"], "yahoo.co.in": ["Yahoo Mail", "imap.mail.yahoo.com"],
+    "icloud.com": ["iCloud Mail", "imap.mail.me.com"], "zoho.com": ["Zoho Mail", "imap.zoho.com"], "rediffmail.com": ["Rediffmail", "imap.rediffmail.com"],
+  };
+  const mailOf = (addr) => { const d = (addr.split("@")[1] || "").toLowerCase().trim(); return MAIL[d] || (d ? ["your provider", `imap.${d}`] : null); };
+  function emailFields(user = "") {
+    return `<div class="mailbox">
+      <div class="field"><label for="eu">Your email address</label><input id="eu" type="email" autocomplete="email" value="${esc(user)}" placeholder="you@gmail.com"><span class="hint" id="mailWho"></span></div>
+      <div class="gsteps" id="gsteps">
+        <p><b>Get a code from Google</b> (one time, about a minute):</p>
+        <ol><li>Press the button below. Google's app password page opens.</li><li>Type <b>Seekwise</b> as the name and press <b>Create</b>.</li><li>Copy the 16-letter code and paste it below.</li></ol>
+        <a class="btn btn-marigold" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Get my code from Google</a>
+        <p class="hint" style="margin-top:8px">Page says this setting isn't available? Google needs <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noopener">2-Step Verification</a> switched on first. Turn it on, then press the button again.</p>
+      </div>
+      <p class="hint" id="otherSteps" hidden>Open your email account's security settings, create an <b>app password</b> for Seekwise, and paste it below.</p>
+      <div class="field"><label for="ep">Code (app password)</label><input id="ep" type="password" autocomplete="off" placeholder="abcd efgh ijkl mnop"><span class="hint">This is not your email password. It only lets Seekwise read your job emails, and you can cancel it in your account any time.</span></div>
+      <details id="advMail"><summary class="hint" style="cursor:pointer">Other provider or company email</summary>
+        <div class="field" style="margin-top:8px"><label for="eh">Mail server (IMAP)</label><input id="eh" placeholder="filled in from your address"></div></details>
+    </div>`;
+  }
+  function bindEmail(root) {
+    const eu = $("#eu", root);
+    if (!eu) return;
+    const upd = () => {
+      const m = mailOf(eu.value);
+      const gmail = m && m[0] === "Gmail";
+      $("#gsteps", root).hidden = !!m && !gmail;
+      $("#otherSteps", root).hidden = !m || gmail;
+      $("#mailWho", root).textContent = m ? `${m[0]} detected.` : "";
+      if (!$("#eh", root).dataset.touched) $("#eh", root).value = m ? m[1] : "";
+    };
+    eu.addEventListener("input", upd);
+    $("#eh", root).addEventListener("input", (e) => { e.target.dataset.touched = "1"; });
+    upd();
+  }
+  const readEmail = (root) => ({ user: $("#eu", root).value.trim(), password: $("#ep", root).value, host: $("#eh", root).value.trim() });
+
   // ---------- settings ----------
   const providers = [
     { id: "demo", name: "Demo mode", note: "No AI, rule-based, free" },
@@ -790,9 +832,8 @@
           <h2>Job emails (optional, read-only)</h2>
           ${S.email.connected ? `<p style="margin:8px 0">Connected: <b>${esc(S.email.user)}</b>. Read-only, job-related emails only.</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="scan">Check now</button><button class="btn" id="disc" style="color:var(--critical)">Disconnect and delete access</button></div>`
-          : `<p class="hint" style="margin:4px 0 10px">Lets the board update itself when a company confirms your application or invites you to an interview. Read-only: I can't send, delete or change any email. For Gmail, create an app password in your Google account (2-step verification must be on) and use it here, not your normal password.</p>
-            <div class="row2"><div class="field"><label for="eh">IMAP server</label><input id="eh" value="${esc(S.email.host || "imap.gmail.com")}"></div><div class="field"><label for="eu">Email address</label><input id="eu" type="email" value="${esc(S.email.user || "")}"></div></div>
-            <div class="field"><label for="ep">App password</label><input id="ep" type="password" autocomplete="off"></div>
+          : `<p class="hint" style="margin:4px 0 10px">Lets the board update itself when a company confirms your application or invites you to an interview. Read-only: I can't send, delete or change any email.</p>
+            <div id="mailSettings">${emailFields(S.email.user || "")}</div>
             <button class="btn btn-primary" id="conn">Connect, read-only</button>`}
         </section>
 
@@ -813,6 +854,7 @@
     $("#mode").value = Pr.goal_mode; $("#cty").value = Pr.country || "in";
     mountTags(v);
     bindSchedule($("#schedSettings"));
+    if ($("#mailSettings")) bindEmail($("#mailSettings"));
     $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(prov, A); }));
     $("#saveAi").addEventListener("click", async () => {
       const body = { provider: prov, price_in_per_mtok_usd: +$("#pin").value || 0, price_out_per_mtok_usd: +$("#pout").value || 0 };
@@ -842,7 +884,7 @@
     });
     $("#conn")?.addEventListener("click", async (e) => {
       e.target.disabled = true; e.target.textContent = "Connecting...";
-      const r = await act(() => api("POST", "/api/email/connect", { host: $("#eh").value.trim(), user: $("#eu").value.trim(), password: $("#ep").value }));
+      const r = await act(() => api("POST", "/api/email/connect", readEmail($("#mailSettings"))));
       if (r) refresh(); else { e.target.disabled = false; e.target.textContent = "Connect, read-only"; }
     });
     $("#scan")?.addEventListener("click", async (e) => {
@@ -905,11 +947,7 @@
          <div class="benefit"><b>Job alerts</b>I tell you when alerts arrive, so you can paste the good ones.</div>
        </div>
        <div class="promise"><b>What I promise</b><ul><li>Read-only. I can't send, delete or change any email.</li><li>Only job-related emails. Everything else is ignored and not stored.</li><li>Processed on this computer.</li><li>Disconnect any time in Settings. That deletes my access.</li></ul></div>
-       <p class="hint" style="margin-top:10px">Tip: a separate email address just for job alerts keeps your personal inbox out of it entirely. For Gmail, use an app password, not your normal password.</p>
-       <div id="emailForm" style="margin-top:12px" hidden>
-         <div class="row2"><div class="field"><label for="eh">IMAP server</label><input id="eh" value="imap.gmail.com"></div><div class="field"><label for="eu">Email address</label><input id="eu" type="email"></div></div>
-         <div class="field"><label for="ep">App password</label><input id="ep" type="password" autocomplete="off"></div>
-       </div>
+       <div id="emailForm" style="margin-top:14px" hidden>${emailFields()}</div>
        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-primary" data-email="yes">Connect email, read-only</button><button class="btn" data-email="no">Skip for now</button></div>`,
       `<h2>Your daily plan</h2><p class="hint" style="margin:4px 0 14px">How much you want each day, and when I should look. You can change all of this in Settings.</p>
        <div class="providers" role="group" aria-label="Daily goal">
@@ -944,11 +982,11 @@
     $$("[data-email]", v).forEach((b) => b.addEventListener("click", async () => {
       if (b.dataset.email === "no") { toast("Skipped. You can connect it later in Settings."); go(4); return; }
       const form = $("#emailForm");
-      if (form.hidden) { form.hidden = false; b.textContent = "Connect"; $("#eu").focus(); return; }
+      if (form.hidden) { form.hidden = false; bindEmail(form); b.textContent = "Connect"; $("#eu").focus(); return; }
       if (!LIVE) { toast("Demo only: nothing connected"); go(4); return; }
-      b.disabled = true;
-      const r = await act(() => api("POST", "/api/email/connect", { host: $("#eh").value.trim(), user: $("#eu").value.trim(), password: $("#ep").value }));
-      b.disabled = false;
+      b.disabled = true; b.textContent = "Connecting...";
+      const r = await act(() => api("POST", "/api/email/connect", readEmail(form)));
+      b.disabled = false; b.textContent = "Connect";
       if (r) go(4);
     }));
     $("#next").addEventListener("click", async (e) => {
