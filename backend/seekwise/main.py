@@ -28,6 +28,13 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
     app = FastAPI(title="Seekwise", version="0.2.0", docs_url="/api/docs")
     app.state.db, app.state.ai = db, ai
 
+    @app.middleware("http")
+    async def _no_stale_pages(request: Request, call_next):
+        # the dashboard changes when Seekwise is updated; never let the browser show an old copy
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
     @app.exception_handler(ValueError)
     async def _value_error(_: Request, e: ValueError):
         return JSONResponse({"ok": False, "message": str(e)}, status_code=400)
