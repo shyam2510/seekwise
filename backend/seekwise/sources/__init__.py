@@ -145,9 +145,11 @@ def web_jobs(c: httpx.Client, ai, prefs: dict[str, Any], log: Callable[[str], No
     for role in roles:
         prompt = SEARCH_PROMPT.format(role=role, where=where, days=days_txt, today=date.today().isoformat(), limit=15)
         try:
-            text, _sources = ai.web_search("Job search (web)", prompt)
+            text, _sources = ai.web_search_any("Job search (web)", prompt)
         except Exception as e:
             log(f"Web search for '{role}' failed: {e}")
+            if e.__class__.__name__ == "QuotaError":
+                break  # the same limit applies to the other roles; don't burn more requests
             continue
         try:
             from ..ai import extract_json

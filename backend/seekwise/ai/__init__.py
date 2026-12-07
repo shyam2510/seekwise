@@ -45,6 +45,34 @@ class NotConfigured(AIError):
     pass
 
 
+def quota_details(response: httpx.Response) -> str:
+    """Pull the useful part out of a 429: which quota, and when it resets."""
+    try:
+        err = response.json().get("error", {})
+    except Exception:
+        return response.text[:200]
+    bits = []
+    for d in err.get("details", []) or []:
+        for v in d.get("violations", []) or []:
+            q = v.get("quotaId") or v.get("quotaMetric")
+            if q and q not in bits:
+                bits.append(q)
+        if d.get("retryDelay"):
+            bits.append(f"retry after {d['retryDelay']}")
+    return "; ".join(bits) or (err.get("message") or "")[:200]
+
+
+class QuotaError(AIError):
+    def __init__(self, provider: str, model: str, details: str):
+        self.details = details
+        free_search = "search" in details.lower() or "grounding" in details.lower()
+        hint = ("Google's free tier doesn't include web search for this model, or today's free searches are used up. "
+                "Wait until tomorrow, or turn on billing for your key in Google AI Studio (searches then have a free daily allowance)."
+                if provider == "gemini" and (free_search or "free_tier" in details.lower() or "freetier" in details.lower())
+                else "The provider's limit for this key is reached. Wait a while or check your plan.")
+        super().__init__(f"{provider} said the quota for {model} is used up. {hint} (Details: {details})")
+
+
 @dataclass
 class RawResult:
     text: str
@@ -218,11 +246,36 @@ class AIClient:
                     u = d.get("usage") or {}
                     raw = RawResult(text, u.get("input_tokens") or _approx_tokens(prompt), u.get("output_tokens") or _approx_tokens(text))
         except httpx.HTTPStatusError as e:
+            if e.response.status_code == 429:
+                raise QuotaError(provider, model, quota_details(e.response)) from e
             raise AIError(f"{provider} web search answered {e.response.status_code}: {e.response.text[:200]}") from e
         except httpx.HTTPError as e:
             raise AIError(f"Couldn't reach {provider} for the web search ({e.__class__.__name__}).") from e
         self._log(feature, cfg, model, raw, None, bool(raw.text))
         return raw.text, [x for x in urls if x]
+
+    def web_search_any(self, feature: str, prompt: str) -> tuple[str, list[str]]:
+        """web_search, but when the provider says a model's quota is used up, try its other fast models once."""
+        try:
+            return self.web_search(feature, prompt)
+        except QuotaError as first:
+            tried = {self.cfg["model_fast"]}
+            try:
+                others = [m["id"] for m in self.list_models(self.cfg["provider"])["models"] if m["fast"] and not m["pricey"] and m["id"] not in tried]
+            except AIError:
+                others = []
+            saved = {**DEFAULT_AI, **(self.db.get_setting("ai") or {})}
+            for alt in others[:3]:
+                try:
+                    self.db.set_setting("ai", {**saved, "model_fast": alt})
+                    result = self.web_search(feature, prompt)
+                    return result  # keep the model that works
+                except QuotaError:
+                    continue
+                except AIError:
+                    continue
+            self.db.set_setting("ai", saved)
+            raise first
 
     # ---------- available models (for the Settings drop-downs) ----------
     FAST_HINTS = ("flash", "mini", "haiku", "nano", "lite", "small", "8b", "7b", "3b")

@@ -126,3 +126,24 @@ def test_email_setup_is_simple_and_errors_are_plain():
     assert "2-Step Verification" in msg
     assert "didn't work" in emailwatch.friendly_login_error("imap.gmail.com", Exception("[AUTHENTICATIONFAILED] Invalid credentials"))
     assert not emailwatch.connect(None, None, "not-an-email", "x")["ok"]
+
+
+def test_quota_error_is_explained_and_other_models_are_tried(client):
+    setup_user(client)
+    use_gemini(client)
+    seen = []
+
+    def gemini(req):
+        if req.method == "GET":
+            return httpx.Response(200, json={"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]} for n in ["gemini-test-flash", "gemini-other-flash"]]})
+        model = str(req.url).split("/models/")[1].split(":")[0]
+        seen.append(model)
+        return httpx.Response(429, json={"error": {"code": 429, "message": "You exceeded your current quota", "details": [
+            {"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "41s"}]}})
+    client.app.state.ai._transport = httpx.MockTransport(gemini)
+    run(client)
+    log = " ".join(l["text"] for l in client.get("/api/dashboard").json()["log"])
+    assert "free tier" in log and "FreeTier" in log
+    assert seen == ["gemini-test-flash", "gemini-other-flash"]          # tried the other model, then stopped for all roles
+    assert client.app.state.ai.cfg["model_fast"] == "gemini-test-flash"   # settings unchanged when nothing worked
