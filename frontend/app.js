@@ -787,6 +787,7 @@
           </div>
           <p class="hint" style="margin:-6px 0 4px">Only used to show the cost in rupees on the AI usage page. Leave 0 for free tiers and local models.</p></details>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="saveAi">Save</button><button class="btn" id="test">Test the connection</button></div>
+          <p id="aiStatus" class="status-line ${ui.aiMsg ? (ui.aiMsg[0] ? "ok" : "bad") : ""}" role="status" aria-live="polite">${ui.aiMsg ? esc(ui.aiMsg[1]) : ""}</p>
         </section>
 
         <section class="card span-5">
@@ -851,6 +852,7 @@
         </section>
       </div>`;
 
+    ui.aiMsg = null;
     $("#mode").value = Pr.goal_mode; $("#cty").value = Pr.country || "in";
     mountTags(v);
     bindSchedule($("#schedSettings"));
@@ -861,10 +863,19 @@
       if ($("#m1")) { body.model_fast = $("#m1").value.trim(); body.model_write = $("#m2").value.trim(); }
       if ($("#url")) body.base_url = $("#url").value.trim();
       if ($("#key") && $("#key").value.trim()) body.api_key = $("#key").value.trim();
-      const r = await act(() => api("POST", "/api/settings/ai", body));
-      if (r) { await refresh(); }
+      const btn = $("#saveAi"); btn.disabled = true; btn.textContent = "Saving and checking models...";
+      try { const r = await api("POST", "/api/settings/ai", body); ui.aiMsg = [true, `✓ ${r.message || "Saved."}`]; }
+      catch (err) { ui.aiMsg = [false, `✗ ${err.message}`]; }
+      await refresh();
     });
-    $("#test").addEventListener("click", async (e) => { e.target.disabled = true; await act(() => api("POST", "/api/settings/ai/test")); e.target.disabled = false; });
+    const aiStatus = (ok, text) => { const el = $("#aiStatus"); if (!el) return; el.className = `status-line ${ok ? "ok" : "bad"}`; el.textContent = text; };
+    $("#test").addEventListener("click", async (e) => {
+      e.target.disabled = true; e.target.textContent = "Testing...";
+      aiStatus(true, "Asking the AI a test question...");
+      try { const r = await api("POST", "/api/settings/ai/test"); aiStatus(true, `✓ ${r.message}`); }
+      catch (err) { aiStatus(false, `✗ ${err.message}`); }
+      e.target.disabled = false; e.target.textContent = "Test the connection";
+    });
     $("#saveGoal").addEventListener("click", async () => {
       await act(() => api("POST", "/api/settings/ai", { daily_token_budget: +$("#b").value || 0 }));
       const sc = readSchedule($("#schedSettings"));

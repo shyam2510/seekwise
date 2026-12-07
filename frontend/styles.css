@@ -336,3 +336,7 @@ svg.score text { font-family: var(--display); font-size: 16px; font-weight: 700;
 .gsteps a.btn { display: inline-block; }
 
 .models-note { margin: -4px 0 14px; }
+
+.status-line { margin: 10px 0 0; font-size: 0.9rem; min-height: 1.2em; }
+.status-line.ok { color: var(--good-text); }
+.status-line.bad { color: #a32828; }
