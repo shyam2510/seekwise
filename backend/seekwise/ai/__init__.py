@@ -26,6 +26,11 @@ class AIError(RuntimeError):
     pass
 
 
+def natural_key(name: str):
+    """Sort 'gemini-2.10' after 'gemini-2.9' (numbers compared as numbers)."""
+    return [(1, int(t), "") if t.isdigit() else (0, 0, t) for t in re.split(r"(\d+)", name.lower())]
+
+
 class BudgetExceeded(AIError):
     pass
 
@@ -117,7 +122,15 @@ class AIClient:
         last_err: Exception | None = None
         user_msg = prompt
         for attempt in range(2):
-            raw = self._call(cfg, model, sys_msg, user_msg, max_tokens)
+            try:
+                raw = self._call(cfg, model, sys_msg, user_msg, max_tokens)
+            except AIError as e:
+                if attempt == 0 and re.search(r"answered 404|not found|does not exist|model_not_found|is not supported", str(e), re.I):
+                    cfg = self.auto_models()  # the model was retired: pick today's models and try again
+                    model = cfg["model_write"] if kind == "write" else cfg["model_fast"]
+                    raw = self._call(cfg, model, sys_msg, user_msg, max_tokens)
+                else:
+                    raise
             ok = True
             try:
                 data = extract_json(raw.text)
@@ -142,6 +155,95 @@ class AIClient:
         raw = self._call(cfg, cfg["model_fast"], "Reply with the JSON {\"ok\": true}.", "ping", 20)
         self._log("Connection test", cfg, cfg["model_fast"], raw, None, True)
         return {"ok": True, "message": f"Connected to {cfg['provider']} ({cfg['model_fast']})."}
+
+    # ---------- available models (for the Settings drop-downs) ----------
+    FAST_HINTS = ("flash", "mini", "haiku", "nano", "lite", "small", "8b", "7b", "3b")
+    SKIP_HINTS = ("codex", "instruct", "gpt-3.5", "chatgpt", "deep-research", "guard", "embed", "embedding", "tts", "audio", "image", "imagen", "veo", "whisper", "dall-e", "moderation",
+                  "realtime", "transcribe", "search", "aqa", "learnlm", "vision-preview", "babbage", "davinci", "computer-use")
+
+    def list_models(self, provider: str, api_key: str | None = None, base_url: str | None = None) -> dict:
+        """Ask the provider which models this key can use. Free; no tokens are spent."""
+        if provider == "demo":
+            return {"ok": True, "models": []}
+        defaults = PROVIDER_DEFAULTS.get(provider, {})
+        base = (base_url or "").strip().rstrip("/") or defaults.get("base_url", "")
+        key = (api_key or "").strip() or get_secret("ai_api_key") or ""
+        if provider in ("openai", "gemini", "claude") and not key:
+            raise NotConfigured("Paste your API key first, then load the models.")
+        try:
+            with self._client() as c:
+                if provider == "gemini":
+                    names, token = [], None
+                    for _ in range(5):
+                        params = {"pageSize": 200, **({"pageToken": token} if token else {})}
+                        r = c.get(f"{base}/models", params=params, headers={"x-goog-api-key": key})
+                        r.raise_for_status()
+                        d = r.json()
+                        for m in d.get("models", []):
+                            if "generateContent" in (m.get("supportedGenerationMethods") or []):
+                                names.append(m["name"].split("/", 1)[-1])
+                        token = d.get("nextPageToken")
+                        if not token:
+                            break
+                elif provider == "claude":
+                    r = c.get(f"{base}/models", params={"limit": 100}, headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+                    r.raise_for_status()
+                    names = [m["id"] for m in r.json().get("data", [])]
+                elif provider == "ollama" and "/v1" in base:
+                    r = c.get(base.replace("/v1", "") + "/api/tags")
+                    r.raise_for_status()
+                    names = [m["name"] for m in r.json().get("models", [])]
+                else:  # OpenAI, LM Studio, any OpenAI-compatible server
+                    r = c.get(f"{base}/models", headers={"Authorization": f"Bearer {key}"} if key else {})
+                    r.raise_for_status()
+                    names = [m["id"] for m in r.json().get("data", [])]
+        except httpx.HTTPStatusError as e:
+            code = e.response.status_code
+            if code in (400, 401, 403):
+                raise AIError("The key was refused. Check that you copied the whole key.") from e
+            raise AIError(f"{provider} answered {code} when asked for its models.") from e
+        except httpx.HTTPError as e:
+            hint = " Is the app running?" if provider in ("ollama", "lmstudio") else " Check your internet connection."
+            raise AIError(f"Couldn't reach {provider}.{hint}") from e
+
+        names = [n for n in dict.fromkeys(names) if n and not any(h in n.lower() for h in self.SKIP_HINTS)]
+        # drop dated snapshots (gpt-4o-2024-08-06) when the plain alias is also offered
+        plain = set(names)
+        names = [n for n in names if not (re.search(r"-\d{4}-?\d{2}-?\d{2}$", n) and re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", n) in plain)]
+        names.sort(key=natural_key, reverse=True)
+
+        def has(n: str, hints) -> bool:  # whole-word match, so "gemini" does not count as "mini"
+            return any(re.search(rf"(?<![a-z]){re.escape(h)}(?![a-z])", n.lower()) for h in hints)
+        models = [{"id": n, "fast": has(n, self.FAST_HINTS), "preview": has(n, ("preview", "exp", "experimental", "latest")),
+                   "pricey": provider == "openai" and has(n, ("pro",))} for n in names]
+        return {"ok": True, "models": models}
+
+    def pick_models(self, provider: str, api_key: str | None = None, base_url: str | None = None) -> tuple[str, str]:
+        """Choose a fast model for scoring and a stronger one for writing, from what the provider offers today."""
+        models = [m for m in self.list_models(provider, api_key, base_url)["models"] if not m["pricey"]]
+        if not models:
+            raise AIError(f"{provider} offered no text models for this key." + (" Pull one first, e.g. ollama pull llama3.1:8b" if provider == "ollama" else ""))
+        stable = [m for m in models if not m["preview"]] or models
+        fast = [m for m in stable if m["fast"]]
+        fast_full = [m for m in fast if not re.search(r"(?<![a-z])(lite|nano)(?![a-z])", m["id"].lower())] or fast
+        strong = [m for m in stable if not m["fast"]]
+        pick_fast = (fast_full or stable)[0]["id"]
+        pick_write = (strong or fast_full or stable)[0]["id"]
+        return pick_fast, pick_write
+
+    def auto_models(self) -> dict:
+        """Pick models for the saved provider and store them. Falls back to the built-in defaults if listing fails."""
+        cur = {**DEFAULT_AI, **(self.db.get_setting("ai") or {})}
+        if cur["provider"] == "demo":
+            return cur
+        try:
+            fast, write = self.pick_models(cur["provider"], None, cur.get("base_url") or None)
+        except AIError:
+            d = PROVIDER_DEFAULTS.get(cur["provider"], {})
+            fast, write = cur.get("model_fast") or d.get("model_fast", ""), cur.get("model_write") or d.get("model_write", "")
+        cur.update(model_fast=fast, model_write=write)
+        self.db.set_setting("ai", cur)
+        return self.cfg  # with the provider's address filled in
 
     # ---------- logging ----------
     def _log(self, feature: str, cfg: dict, model: str, raw: RawResult, job_id: int | None, ok: bool) -> None:

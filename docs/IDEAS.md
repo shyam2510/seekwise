@@ -85,6 +85,7 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | 39 | Job market setting (India, Germany, UK, US) for Adzuna | Built |
 | 40 | Roles and cities: type a few letters, pick from suggestions, selected ones show as removable tags | Built |
 | 42 | Automatic runs are off until the user picks a schedule (days and time); setup asks, Settings changes it; optional desktop notification after a run | Built |
+| 43 | No model fields: Seekwise asks the provider which models exist and picks a fast one for scoring and a stronger one for writing; a retired model is replaced automatically | Built |
 | 41 | Make connecting email simpler than creating a Gmail app password (e.g. "Sign in with Google", read-only) | Open: discuss later |
 
 ## Open questions

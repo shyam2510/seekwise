@@ -759,10 +759,9 @@
     return `
       ${isLocal(p) ? `<div class="field"><label for="url">Local address</label><input id="url" value="${esc((same && cfg.base_url) || d.base_url || "")}"><span class="hint">Nothing leaves your computer with a local model.</span></div>`
         : `<div class="field"><label for="key">API key</label><input id="key" type="password" autocomplete="off" placeholder="${same && cfg.has_key ? "Saved. Paste a new key to replace it." : "Paste your key"}"><span class="hint">Stored in your system keychain, never in the browser or the database.</span></div>`}
-      <div class="row2">
-        <div class="field"><label for="m1">Model for scoring jobs</label><input id="m1" value="${esc((same && cfg.model_fast) || d.model_fast || "")}"><span class="hint">Runs most often, pick a cheap one</span></div>
-        <div class="field"><label for="m2">Model for writing</label><input id="m2" value="${esc((same && cfg.model_write) || d.model_write || "")}"><span class="hint">Resumes and messages</span></div>
-      </div>`;
+      <p class="hint models-note">${same && cfg.model_fast && (cfg.has_key || isLocal(p))
+        ? `Seekwise picks the models for you. Now using <b>${esc(cfg.model_fast)}</b> for scoring jobs and <b>${esc(cfg.model_write)}</b> for writing.`
+        : "No model to choose: when you save, Seekwise picks a fast one for scoring jobs and a stronger one for writing, from what your account offers."}</p>`;
   }
 
   async function settings(v) {
@@ -781,11 +780,12 @@
           <h2>Your AI</h2><p class="hint" style="margin:4px 0 12px">Pick any provider. You can change it at any time.</p>
           <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${prov === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div>
           <div id="pf">${providerFields(prov, A)}</div>
-          <div class="row2">
+          <details style="margin-bottom:12px"><summary class="hint" style="cursor:pointer">Cost estimate (optional)</summary>
+          <div class="row2" style="margin-top:8px">
             <div class="field"><label for="pin">Price per million input tokens (USD)</label><input id="pin" type="number" step="0.01" min="0" value="${A.price_in_per_mtok_usd}"></div>
             <div class="field"><label for="pout">Price per million output tokens (USD)</label><input id="pout" type="number" step="0.01" min="0" value="${A.price_out_per_mtok_usd}"></div>
           </div>
-          <p class="hint" style="margin:-6px 0 12px">Only used for the cost estimate. Copy it from your provider's pricing page; leave 0 for local models.</p>
+          <p class="hint" style="margin:-6px 0 4px">Only used to show the cost in rupees on the AI usage page. Leave 0 for free tiers and local models.</p></details>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="saveAi">Save</button><button class="btn" id="test">Test the connection</button></div>
         </section>
 
@@ -861,7 +861,7 @@
       if ($("#m1")) { body.model_fast = $("#m1").value.trim(); body.model_write = $("#m2").value.trim(); }
       if ($("#url")) body.base_url = $("#url").value.trim();
       if ($("#key") && $("#key").value.trim()) body.api_key = $("#key").value.trim();
-      const r = await act(() => api("POST", "/api/settings/ai", body), "AI settings saved");
+      const r = await act(() => api("POST", "/api/settings/ai", body));
       if (r) { await refresh(); }
     });
     $("#test").addEventListener("click", async (e) => { e.target.disabled = true; await act(() => api("POST", "/api/settings/ai/test")); e.target.disabled = false; });

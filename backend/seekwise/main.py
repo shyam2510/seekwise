@@ -153,7 +153,23 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
             where = set_secret("ai_api_key", body["api_key"].strip())
         if body.get("clear_key"):
             set_secret("ai_api_key", None)
-        return {"ok": True, "stored_in": where}
+        msg = None
+        if cur["provider"] != "demo" and ("provider" in body or "api_key" in body or "base_url" in body):
+            try:
+                fast, write = ai.pick_models(cur["provider"])
+                cur = {**cur, "model_fast": fast, "model_write": write}
+                db.set_setting("ai", cur)
+                msg = f"Saved. Using {fast} for scoring and {write} for writing."
+            except AIError as e:
+                return {"ok": False, "message": f"Saved, but couldn't check the models: {e}"}
+        return {"ok": True, "stored_in": where, "message": msg or "Saved."}
+
+    @app.post("/api/settings/ai/models")
+    def ai_models(body: dict = Body(default={})):
+        cfg = ai.cfg
+        provider = body.get("provider") or cfg["provider"]
+        same = provider == cfg["provider"]
+        return ai.list_models(provider, body.get("api_key") or None, body.get("base_url") or (cfg["base_url"] if same else None))
 
     @app.post("/api/settings/ai/test")
     def test_ai():
