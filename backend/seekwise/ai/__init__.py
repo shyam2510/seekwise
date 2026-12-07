@@ -26,6 +26,12 @@ class AIError(RuntimeError):
     pass
 
 
+def version_of(name: str) -> float:
+    """First version number in a model name: gemini-2.5-flash -> 2.5, gpt-4o-mini -> 4, claude-sonnet-4-5 -> 4.5."""
+    m = re.search(r"(\d+)(?:[.-](\d)(?!\d))?", name)
+    return float(f"{m.group(1)}.{m.group(2) or 0}") if m else 0.0
+
+
 def natural_key(name: str):
     """Sort 'gemini-2.10' after 'gemini-2.9' (numbers compared as numbers)."""
     return [(1, int(t), "") if t.isdigit() else (0, 0, t) for t in re.split(r"(\d+)", name.lower())]
@@ -158,7 +164,7 @@ class AIClient:
 
     # ---------- available models (for the Settings drop-downs) ----------
     FAST_HINTS = ("flash", "mini", "haiku", "nano", "lite", "small", "8b", "7b", "3b")
-    SKIP_HINTS = ("codex", "instruct", "gpt-3.5", "chatgpt", "deep-research", "guard", "embed", "embedding", "tts", "audio", "image", "imagen", "veo", "whisper", "dall-e", "moderation",
+    SKIP_HINTS = ("lyria", "music", "robotics", "native-audio", "-live", "nano-banana", "codex", "instruct", "gpt-3.5", "chatgpt", "deep-research", "guard", "embed", "embedding", "tts", "audio", "image", "imagen", "veo", "whisper", "dall-e", "moderation",
                   "realtime", "transcribe", "search", "aqa", "learnlm", "vision-preview", "babbage", "davinci", "computer-use")
 
     def list_models(self, provider: str, api_key: str | None = None, base_url: str | None = None) -> dict:
@@ -180,8 +186,10 @@ class AIClient:
                         r.raise_for_status()
                         d = r.json()
                         for m in d.get("models", []):
-                            if "generateContent" in (m.get("supportedGenerationMethods") or []):
-                                names.append(m["name"].split("/", 1)[-1])
+                            n = m["name"].split("/", 1)[-1]
+                            # Gemini text models only: Lyria (music), Imagen, Veo and similar also answer generateContent
+                            if "generateContent" in (m.get("supportedGenerationMethods") or []) and n.startswith("gemini-"):
+                                names.append(n)
                         token = d.get("nextPageToken")
                         if not token:
                             break
@@ -210,7 +218,7 @@ class AIClient:
         # drop dated snapshots (gpt-4o-2024-08-06) when the plain alias is also offered
         plain = set(names)
         names = [n for n in names if not (re.search(r"-\d{4}-?\d{2}-?\d{2}$", n) and re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", n) in plain)]
-        names.sort(key=natural_key, reverse=True)
+        names.sort(key=lambda n: (version_of(n), natural_key(n)), reverse=True)
 
         def has(n: str, hints) -> bool:  # whole-word match, so "gemini" does not count as "mini"
             return any(re.search(rf"(?<![a-z]){re.escape(h)}(?![a-z])", n.lower()) for h in hints)
@@ -218,8 +226,9 @@ class AIClient:
                    "pricey": provider == "openai" and has(n, ("pro",))} for n in names]
         return {"ok": True, "models": models}
 
-    def pick_models(self, provider: str, api_key: str | None = None, base_url: str | None = None) -> tuple[str, str]:
-        """Choose a fast model for scoring and a stronger one for writing, from what the provider offers today."""
+    def pick_models(self, provider: str, api_key: str | None = None, base_url: str | None = None, verify: bool = True) -> tuple[str, str]:
+        """Choose a fast model for scoring and a stronger one for writing, from what the provider offers today.
+        Each choice is checked with a tiny real request, so a model that can't write text is never picked."""
         models = [m for m in self.list_models(provider, api_key, base_url)["models"] if not m["pricey"]]
         if not models:
             raise AIError(f"{provider} offered no text models for this key." + (" Pull one first, e.g. ollama pull llama3.1:8b" if provider == "ollama" else ""))
@@ -227,8 +236,38 @@ class AIClient:
         fast = [m for m in stable if m["fast"]]
         fast_full = [m for m in fast if not re.search(r"(?<![a-z])(lite|nano)(?![a-z])", m["id"].lower())] or fast
         strong = [m for m in stable if not m["fast"]]
-        pick_fast = (fast_full or stable)[0]["id"]
-        pick_write = (strong or fast_full or stable)[0]["id"]
+
+        cfg = {**self.cfg, "provider": provider}
+        if base_url:
+            cfg["base_url"] = base_url
+        elif cfg.get("provider") != (self.db.get_setting("ai") or {}).get("provider"):
+            cfg["base_url"] = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
+        tried: dict[str, bool] = {}
+
+        def works(model_id: str) -> bool:
+            if not verify:
+                return True
+            if model_id not in tried:
+                try:
+                    raw = self._call(cfg, model_id, "Reply with the JSON {\"ok\": true}.", "ping", 20, api_key=api_key)
+                    tried[model_id] = "{" in raw.text or "ok" in raw.text.lower()
+                    if tried[model_id]:
+                        self._log("Model check", cfg, model_id, raw, None, True)
+                except AIError:
+                    tried[model_id] = False
+            return tried[model_id]
+
+        def first_working(*groups) -> str | None:
+            for group in groups:
+                for m in group[:3]:
+                    if works(m["id"]):
+                        return m["id"]
+            return None
+
+        pick_fast = first_working(fast_full, fast, stable)
+        if not pick_fast:
+            raise AIError("None of the offered models answered a test request. Check the key, or try again in a minute.")
+        pick_write = first_working(strong, [m for m in fast_full if m["id"] == pick_fast]) or pick_fast
         return pick_fast, pick_write
 
     def auto_models(self) -> dict:
@@ -257,9 +296,9 @@ class AIClient:
     def _client(self) -> httpx.Client:
         return httpx.Client(timeout=httpx.Timeout(90.0, connect=10.0), transport=self._transport)
 
-    def _call(self, cfg: dict, model: str, system: str, prompt: str, max_tokens: int) -> RawResult:
+    def _call(self, cfg: dict, model: str, system: str, prompt: str, max_tokens: int, api_key: str | None = None) -> RawResult:
         provider = cfg["provider"]
-        key = get_secret("ai_api_key") or ""
+        key = (api_key or "").strip() or get_secret("ai_api_key") or ""
         base = cfg["base_url"].rstrip("/")
         if provider in ("openai", "gemini", "claude") and not key:
             raise NotConfigured(f"Add your {provider} API key in Settings.")
