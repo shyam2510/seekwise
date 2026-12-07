@@ -161,7 +161,15 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
                 db.set_setting("ai", cur)
                 msg = f"Saved. Using {fast} for scoring and {write} for writing."
             except AIError as e:
-                return {"ok": False, "message": f"Saved, but couldn't check the models: {e}"}
+                try:  # still replace obviously wrong picks with the newest listed text models
+                    listed = [m for m in ai.list_models(cur["provider"])["models"] if not m["pricey"]]
+                    if listed:
+                        fast = next((m["id"] for m in listed if m["fast"] and not m["preview"]), listed[0]["id"])
+                        write = next((m["id"] for m in listed if not m["fast"] and not m["preview"]), fast)
+                        db.set_setting("ai", {**cur, "model_fast": fast, "model_write": write})
+                except AIError:
+                    pass
+                return {"ok": False, "message": f"Saved, but the model check failed: {e}"}
         return {"ok": True, "stored_in": where, "message": msg or "Saved."}
 
     @app.post("/api/settings/ai/models")

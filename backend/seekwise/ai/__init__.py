@@ -158,7 +158,7 @@ class AIClient:
         if self.is_demo:
             return {"ok": True, "message": "Demo mode: rule-based, no AI calls, no cost."}
         cfg = self.cfg
-        raw = self._call(cfg, cfg["model_fast"], "Reply with the JSON {\"ok\": true}.", "ping", 20)
+        raw = self._call(cfg, cfg["model_fast"], "Reply with the JSON {\"ok\": true}.", "ping", 64)
         self._log("Connection test", cfg, cfg["model_fast"], raw, None, True)
         return {"ok": True, "message": f"Connected to {cfg['provider']} ({cfg['model_fast']})."}
 
@@ -243,18 +243,19 @@ class AIClient:
         elif cfg.get("provider") != (self.db.get_setting("ai") or {}).get("provider"):
             cfg["base_url"] = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
         tried: dict[str, bool] = {}
+        errors: list[str] = []
 
         def works(model_id: str) -> bool:
             if not verify:
                 return True
             if model_id not in tried:
                 try:
-                    raw = self._call(cfg, model_id, "Reply with the JSON {\"ok\": true}.", "ping", 20, api_key=api_key)
-                    tried[model_id] = "{" in raw.text or "ok" in raw.text.lower()
-                    if tried[model_id]:
-                        self._log("Model check", cfg, model_id, raw, None, True)
-                except AIError:
+                    raw = self._call(cfg, model_id, "Reply with the JSON {\"ok\": true}.", "ping", 64, api_key=api_key)
+                    tried[model_id] = True
+                    self._log("Model check", cfg, model_id, raw, None, True)
+                except AIError as e:
                     tried[model_id] = False
+                    errors.append(f"{model_id}: {e}")
             return tried[model_id]
 
         def first_working(*groups) -> str | None:
@@ -266,7 +267,7 @@ class AIClient:
 
         pick_fast = first_working(fast_full, fast, stable)
         if not pick_fast:
-            raise AIError("None of the offered models answered a test request. Check the key, or try again in a minute.")
+            raise AIError("None of the offered models answered a test request. " + (errors[0][:220] if errors else "Check the key, or try again in a minute."))
         pick_write = first_working(strong, [m for m in fast_full if m["id"] == pick_fast]) or pick_fast
         return pick_fast, pick_write
 
@@ -339,13 +340,16 @@ class AIClient:
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"},
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max(max_tokens * 4, 4096), "responseMimeType": "application/json"},
         }
         r = c.post(f"{base}/models/{model}:generateContent", json=body, headers={"x-goog-api-key": key})
         r.raise_for_status()
         d = r.json()
         parts = d.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts)
+        if not text:
+            reason = d.get("candidates", [{}])[0].get("finishReason") or (d.get("promptFeedback") or {}).get("blockReason") or "no text"
+            raise AIError(f"gemini returned no text ({reason}).")
         u = d.get("usageMetadata") or {}
         return RawResult(text, u.get("promptTokenCount") or _approx_tokens(system + prompt), u.get("candidatesTokenCount") or _approx_tokens(text))
 
