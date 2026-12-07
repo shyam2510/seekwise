@@ -126,9 +126,11 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
         for k in ("roles", "cities", "blacklist", "company_types"):
             if isinstance(prefs.get(k), str):
                 prefs[k] = [x.strip() for x in prefs[k].split(",") if x.strip()]
-        for k in ("expected_ctc_lpa", "notice_days", "experience_years", "goal_target", "min_score"):
+        if "posted_within_days" in body and int(body["posted_within_days"] or 30) not in (1, 7, 30):
+            raise ValueError("Choose 24 hours, 7 days or 30 days.")
+        for k in ("expected_ctc_lpa", "notice_days", "experience_years", "goal_target", "min_score", "posted_within_days"):
             if prefs.get(k) in ("", None):
-                prefs[k] = None if k not in ("goal_target", "min_score") else DEFAULT_PREFERENCES[k]
+                prefs[k] = None if k not in ("goal_target", "min_score", "posted_within_days") else DEFAULT_PREFERENCES[k]
             else:
                 prefs[k] = float(prefs[k]) if k in ("expected_ctc_lpa", "experience_years") else int(float(prefs[k]))
         db.set_setting("preferences", prefs)
@@ -186,22 +188,13 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
     @app.get("/api/settings/sources")
     def get_sources():
         s = pipeline.sources_of(db)
-        s["adzuna"]["has_key"] = bool(get_secret("adzuna_key"))
+        s["web_search"] = {"available": ai.can_search, "provider": ai.cfg["provider"]}
         s["email"]["connected"] = bool(s["email"].get("enabled") and get_secret("email_password"))
         return s
 
     @app.post("/api/settings/sources")
     def set_sources(body: dict = Body(...)):
-        s = db.get_setting("sources") or {}
-        for name in ("adzuna", "career_pages"):
-            if name in body:
-                s[name] = {**s.get(name, {}), **{k: v for k, v in body[name].items() if k != "key"}}
-        if isinstance(s.get("career_pages", {}).get("companies"), str):
-            s["career_pages"]["companies"] = [x.strip() for x in s["career_pages"]["companies"].replace("\n", ",").split(",") if x.strip()]
-        if body.get("adzuna", {}).get("key"):
-            set_secret("adzuna_key", body["adzuna"]["key"].strip())
-        db.set_setting("sources", s)
-        return {"ok": True}
+        return {"ok": True}  # the only job source is web search through the AI; email has its own endpoints
 
     # ------------------------------------------------------------------ email (optional, read-only)
     def _safe_email_scan():
@@ -343,7 +336,7 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
         if body.get("confirm") != "DELETE":
             raise ValueError("Type DELETE to confirm.")
         db.wipe()
-        for k in ("ai_api_key", "adzuna_key", "email_password"):
+        for k in ("ai_api_key", "email_password"):
             set_secret(k, None)
         return {"ok": True, "message": "Everything deleted, including stored keys."}
 

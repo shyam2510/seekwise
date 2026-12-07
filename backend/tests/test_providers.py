@@ -49,23 +49,13 @@ def test_local_model_needs_no_key(tmp_data):
     assert db.one("SELECT tokens_in FROM ai_calls")["tokens_in"] > 0  # estimated when the server reports none
 
 
-def test_full_run_with_ai(tmp_data):
+def test_outreach_limit_is_enforced_even_if_the_model_ignores_it(tmp_data):
     db = Database(tmp_data / "f.db")
     db.set_setting("ai", {"provider": "demo"})
-    ai = AIClient(db)
-    profile.build_profile(db, ai, RESUME)
-    db.set_setting("preferences", {"roles": ["QA engineer"], "cities": ["Bengaluru", "Chennai"], "experience_years": 4})
-    db.set_setting("sources", {"career_pages": {"enabled": True, "companies": ["greenhouse:kaveri"]}})
-    fake = FakeOpenAI({
-        "careful recruiter": {"score": 88, "reasons": ["Selenium and Java match"], "gaps": ["Jenkins"]},
-        "tailor a resume": {"lines": [], "questions": []},
-        "LinkedIn messages": {"text": "x" * 400},
-    })
+    profile.build_profile(db, AIClient(db), RESUME)
+    fake = FakeOpenAI({"LinkedIn messages": {"text": "x" * 400}})
     ai = AIClient(db, transport=httpx.MockTransport(fake))
     db.set_setting("ai", {"provider": "openai", "daily_token_budget": 100000})
     set_secret("ai_api_key", "sk")
-    res = pipeline.run(db, ai, transport=httpx.MockTransport(conftest.fake_sources))
-    assert res["scored"] == 2 and res["strong"] == 2 and res["tokens"] == 2 * 1200
-    job = db.one("SELECT id FROM jobs WHERE status='new' LIMIT 1")
-    o = outreach.draft(db, ai, job["id"])
-    assert len(o["text"]) <= 200  # model ignored the limit twice; we still enforce it
+    jid = db.execute("INSERT INTO jobs(fingerprint, source, title, company, found_at, last_seen_at) VALUES ('f','t','QA','Co','x','x')")
+    assert len(outreach.draft(db, ai, jid)["text"]) <= 200

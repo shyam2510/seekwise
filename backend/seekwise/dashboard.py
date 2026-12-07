@@ -108,7 +108,7 @@ def build(db: Database, ai: AIClient) -> dict[str, Any]:
     m_pass = q1("SELECT COUNT(*) n FROM jobs WHERE found_at >= ? AND status != 'filtered'", (month,))
     m_strong = sum(1 for j in db.query("SELECT id FROM jobs WHERE found_at >= ?", (month,)) if scores.get(j["id"], {}).get("score", 0) >= min_score)
     funnel = [
-        {"stage": "Found", "value": m_found, "note": "From career pages, Adzuna and links you pasted"},
+        {"stage": "Found", "value": m_found, "note": "From web search and links you pasted"},
         {"stage": "Passed filter", "value": m_pass, "note": "City, experience, CTC and keyword filter (no AI)"},
         {"stage": "Strong match", "value": m_strong, "note": f"Score {min_score} or more"},
         {"stage": "Applied", "value": applied_total, "note": "You pressed Submit on the company portal"},

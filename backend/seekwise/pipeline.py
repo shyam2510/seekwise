@@ -11,7 +11,7 @@ import httpx
 from . import drift, profile, sources
 from .ai import AIClient, AIError, BudgetExceeded, NotConfigured
 from .ai.prompts import SCORE_PROMPT, SCORE_SYSTEM
-from .config import DEFAULT_PREFERENCES, DEFAULT_SOURCES, get_secret
+from .config import DEFAULT_PREFERENCES, DEFAULT_SOURCES
 from .db import Database, now_iso, today
 from .matching import categorize, fingerprint, parse_ctc_lpa, parse_experience, parse_mode, prefilter, rule_score
 
@@ -136,20 +136,16 @@ def run(db: Database, ai: AIClient, trigger: str = "manual", transport: httpx.Ba
             summary.update(ok=False, message="Add your resume first (First-time setup), so I know what to look for.")
             db.log("run", summary["message"])
             return summary
-        names = [n for n, on in (("career pages", srcs["career_pages"]["enabled"] and srcs["career_pages"]["companies"]),
-                                 ("Adzuna", srcs["adzuna"]["enabled"])) if on]
-        db.log("run", f"{trigger.capitalize()} run started. Sources: {', '.join(names) or 'none switched on'}.")
+        days = int(prefs.get("posted_within_days") or 30)
+        db.log("run", f"{trigger.capitalize()} run started. Searching the web for {', '.join(prefs['roles'][:3]) or 'your roles'}, posted in the last {'24 hours' if days <= 1 else f'{days} days'}.")
 
         raw: list[sources.RawJob] = []
-        with sources.http_client(transport) as c:
-            if srcs["career_pages"]["enabled"]:
-                raw += sources.career_pages(c, srcs["career_pages"]["companies"], lambda m: db.log("search", m))
-            if srcs["adzuna"]["enabled"]:
-                key = get_secret("adzuna_key")
-                if srcs["adzuna"].get("app_id") and key:
-                    raw += sources.adzuna(c, srcs["adzuna"]["app_id"], key, prefs.get("country", "in"), prefs["roles"], prefs["cities"], lambda m: db.log("search", m))
-                else:
-                    db.log("search", "Adzuna is switched on but its app ID or key is missing in Settings.")
+        if ai.can_search:
+            status["phase"] = "Searching the web"
+            with sources.http_client(transport) as c:
+                raw += sources.web_jobs(c, ai, prefs, lambda m: db.log("search", m))
+        else:
+            db.log("search", "Searching the web needs Gemini, OpenAI or Claude. Connect one under Settings, Your AI. You can still paste job links in the job feed.")
 
         seen_run: set[str] = set()
         for r in raw:
@@ -166,8 +162,8 @@ def run(db: Database, ai: AIClient, trigger: str = "manual", transport: httpx.Ba
         summary["duplicates"] += summary["found"] - summary["new"]
 
         # expire old postings (pasted ones are the user's choice and never expire)
-        cutoff_seen = (datetime.now() - timedelta(days=EXPIRE_UNSEEN_DAYS)).isoformat()
-        cutoff_post = (datetime.now() - timedelta(days=EXPIRE_POSTED_DAYS)).date().isoformat()
+        cutoff_seen = (datetime.now() - timedelta(days=max(EXPIRE_UNSEEN_DAYS, days))).isoformat()
+        cutoff_post = (datetime.now() - timedelta(days=max(days, 1))).date().isoformat()
         with db.tx() as cx:
             cur = cx.execute("UPDATE jobs SET status='expired' WHERE status='new' AND source != 'Pasted by you' AND (last_seen_at < ? OR (posted_at IS NOT NULL AND posted_at < ?))", (cutoff_seen, cutoff_post))
             summary["expired"] = cur.rowcount

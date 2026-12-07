@@ -45,8 +45,8 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | # | Idea | Status |
 |---|------|--------|
 | 18 | Apply only through company career portals | Built |
-| 19 | Search through public listings: company career-page APIs (Greenhouse, Lever, Ashby, SmartRecruiters) and the official Adzuna API, instead of scraping web search | Built |
-| 20 | Each job site is a plug-in "adapter" (same interface), so new sites like StepStone can be added | Built |
+| 19 | Search the web for postings through the user's AI, preferring company career pages | Built |
+| 20 | Each job site is a plug-in "adapter" (same interface), so new sites like StepStone can be added | Replaced by web search (#44) |
 | 21 | **Rule: no bot or automation anywhere it is banned or risks the user's account.** No LinkedIn/Naukri auto-search, no stored login sessions, never ask for passwords | Built |
 | 22 | LinkedIn reach without bots: a small browser extension that sends the jobs the user is already viewing to the dashboard | Later |
 | 23 | Human in the loop: the agent prepares everything, the user presses Submit | Built |
@@ -82,10 +82,12 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | 36 | "My profile" page: every fact with its source; remove wrong ones, add missing ones | Built |
 | 37 | Score cache tied to a profile version: change your profile and jobs are re-scored, otherwise never twice | Built |
 | 38 | Price per million tokens is a setting, so the rupee estimate stays right for any model | Built |
-| 39 | Job market setting (India, Germany, UK, US) for Adzuna | Built |
+| 39 | Job market setting (India, Germany, UK, US) used by the web search | Built |
 | 40 | Roles and cities: type a few letters, pick from suggestions, selected ones show as removable tags | Built |
 | 42 | Automatic runs are off until the user picks a schedule (days and time); setup asks, Settings changes it; optional desktop notification after a run | Built |
 | 43 | No model fields: Seekwise asks the provider which models exist and picks a fast one for scoring and a stronger one for writing; a retired model is replaced automatically | Built |
+| 44 | One job source: web search through the user's AI (no company lists, no Adzuna); career-page and Adzuna sources removed | Built |
+| 45 | Setting: only jobs posted in the last 24 hours, 7 days or 30 days (default 30) | Built |
 | 41 | Make connecting email simpler than creating a Gmail app password (e.g. "Sign in with Google", read-only) | Open: discuss later |
 
 ## Open questions

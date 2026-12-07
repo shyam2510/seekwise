@@ -162,6 +162,68 @@ class AIClient:
         self._log("Connection test", cfg, cfg["model_fast"], raw, None, True)
         return {"ok": True, "message": f"Connected to {cfg['provider']} ({cfg['model_fast']})."}
 
+    # ---------- web search through the user's AI ----------
+    SEARCH_PROVIDERS = ("gemini", "openai", "claude")
+
+    @property
+    def can_search(self) -> bool:
+        return self.cfg["provider"] in self.SEARCH_PROVIDERS
+
+    def web_search(self, feature: str, prompt: str) -> tuple[str, list[str]]:
+        """Ask the AI to search the web (Gemini: Google Search grounding; OpenAI and Claude: their web search tool).
+        Returns the answer text and the source URLs the provider reports. Budgeted and logged like every other call."""
+        cfg = self.cfg
+        if not self.can_search:
+            raise NotConfigured("Searching the web for jobs needs Gemini, OpenAI or Claude. Pick one in Settings.")
+        if self.budget_left() <= 0:
+            raise BudgetExceeded(f"Daily token budget of {cfg['daily_token_budget']:,} reached. The agent pauses until tomorrow.")
+        key = get_secret("ai_api_key") or ""
+        if not key:
+            raise NotConfigured(f"Add your {cfg['provider']} API key in Settings.")
+        base, model, provider = cfg["base_url"].rstrip("/"), cfg["model_fast"], cfg["provider"]
+        try:
+            with httpx.Client(timeout=httpx.Timeout(180.0, connect=10.0), transport=self._transport) as c:
+                if provider == "gemini":
+                    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "tools": [{"google_search": {}}],
+                            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 8192}}
+                    r = c.post(f"{base}/models/{model}:generateContent", json=body, headers={"x-goog-api-key": key})
+                    r.raise_for_status()
+                    d = r.json()
+                    cand = (d.get("candidates") or [{}])[0]
+                    text = "".join(p.get("text", "") for p in (cand.get("content") or {}).get("parts", []))
+                    urls = [ch.get("web", {}).get("uri") for ch in (cand.get("groundingMetadata") or {}).get("groundingChunks", [])]
+                    u = d.get("usageMetadata") or {}
+                    raw = RawResult(text, u.get("promptTokenCount") or _approx_tokens(prompt), (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0) or _approx_tokens(text))
+                elif provider == "openai":
+                    r = c.post(f"{base}/responses", json={"model": model, "input": prompt, "tools": [{"type": "web_search"}]}, headers={"Authorization": f"Bearer {key}"})
+                    r.raise_for_status()
+                    d = r.json()
+                    text, urls = "", []
+                    for item in d.get("output", []):
+                        for part in item.get("content", []) or []:
+                            if part.get("type") == "output_text":
+                                text += part.get("text", "")
+                                urls += [a.get("url") for a in part.get("annotations", []) if a.get("url")]
+                    u = d.get("usage") or {}
+                    raw = RawResult(text, u.get("input_tokens") or _approx_tokens(prompt), u.get("output_tokens") or _approx_tokens(text))
+                else:  # claude
+                    body = {"model": model, "max_tokens": 4096, "messages": [{"role": "user", "content": prompt}],
+                            "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}]}
+                    r = c.post(f"{base}/messages", json=body, headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+                    r.raise_for_status()
+                    d = r.json()
+                    text = "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+                    urls = [res.get("url") for b in d.get("content", []) if b.get("type") == "web_search_tool_result"
+                            for res in (b.get("content") or []) if isinstance(res, dict) and res.get("url")]
+                    u = d.get("usage") or {}
+                    raw = RawResult(text, u.get("input_tokens") or _approx_tokens(prompt), u.get("output_tokens") or _approx_tokens(text))
+        except httpx.HTTPStatusError as e:
+            raise AIError(f"{provider} web search answered {e.response.status_code}: {e.response.text[:200]}") from e
+        except httpx.HTTPError as e:
+            raise AIError(f"Couldn't reach {provider} for the web search ({e.__class__.__name__}).") from e
+        self._log(feature, cfg, model, raw, None, bool(raw.text))
+        return raw.text, [x for x in urls if x]
+
     # ---------- available models (for the Settings drop-downs) ----------
     FAST_HINTS = ("flash", "mini", "haiku", "nano", "lite", "small", "8b", "7b", "3b")
     SKIP_HINTS = ("lyria", "music", "robotics", "native-audio", "-live", "nano-banana", "codex", "instruct", "gpt-3.5", "chatgpt", "deep-research", "guard", "embed", "embedding", "tts", "audio", "image", "imagen", "veo", "whisper", "dall-e", "moderation",

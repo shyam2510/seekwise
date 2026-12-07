@@ -1,46 +1,30 @@
-# Job sources
+# Where jobs come from
 
-## Company career pages
+## Web search (the main source)
 
-Many companies publish their openings through a hiring system with a public job-board API. Seekwise reads those directly, so you always apply on the company's own site.
+Seekwise asks the AI you connected to search the web, once per role (up to three roles), for your cities:
 
-In **Settings, Where to look, Companies to watch**, add one line per company:
+- **Gemini** uses Google Search grounding. No extra key; the free tier includes a daily number of searches.
+- **OpenAI** uses its `web_search` tool through the Responses API.
+- **Claude** uses its server-side web search tool.
 
-| Hiring system | How to recognise it | Line to add |
-|---|---|---|
-| Greenhouse | Jobs page at `boards.greenhouse.io/NAME` or `job-boards.greenhouse.io/NAME` | `greenhouse:NAME` |
-| Lever | Jobs page at `jobs.lever.co/NAME` | `lever:NAME` |
-| Ashby | Jobs page at `jobs.ashbyhq.com/NAME` | `ashby:NAME` |
-| SmartRecruiters | Jobs page at `jobs.smartrecruiters.com/NAME` | `smartrecruiters:NAME` |
+The prompt asks for postings from the last 24 hours, 7 days or 30 days (Settings, Where to look; default 30 days), prefers the company's own careers page or official job board, and asks for real links only.
 
-To find out which one a company uses: open its careers page, click any job, and look at the address of the job page or of the Apply button.
+Then Python checks every result:
 
-If a company's name is wrong, the agent log says so after the next run ("answered 404"), and nothing else breaks.
+1. Postings older than your window are dropped.
+2. Each link is opened once. A link that doesn't open is dropped, which catches made-up results. The page text becomes the job description used for scoring.
+3. Links to LinkedIn, Naukri, Indeed, Glassdoor, foundit and Instahyre are **never opened**. Those results keep the search summary, and you open them yourself.
+4. Duplicates are removed, then the usual filter (city, experience, CTC, keywords) runs before any scoring.
 
-Companies with their own in-house careers site (common for large Indian IT services firms) don't have a public API. Use Adzuna or paste the posting.
+Each search is logged under AI usage as "Job search (web)".
 
-## Adzuna
-
-A job-search engine with an official, free API that covers India (and Germany, the UK and more).
-
-1. Create a free account at developer.adzuna.com and copy the **App ID** and **App key**.
-2. In Settings, switch Adzuna on and paste both.
-3. Set **Job market** under "What you're looking for" (India is `in`, Germany `de`).
-
-Seekwise searches your first three roles in your first three cities, newest 21 days.
+With a local model (Ollama, LM Studio) or in demo mode there is no web search; paste links instead.
 
 ## Pasting a link
 
-Works for any posting. For sites that don't allow automatic reading (LinkedIn, Naukri, Indeed, Glassdoor, foundit, Instahyre), open the posting, copy the description and paste it with the link. Seekwise never logs into these sites.
+Works for any posting. For sites that don't allow automatic reading, open the posting, copy the description and paste it with the link.
 
 ## Job emails (optional)
 
-Read-only IMAP. For Gmail: turn on 2-step verification, create an app password (Google Account, Security, App passwords) and use it in Settings. The inbox is opened read-only, messages are fetched with PEEK so they stay unread, and only job-related emails are looked at.
-
-## Writing a new adapter
-
-Add a function to `backend/seekwise/sources/__init__.py` that returns a list of `RawJob`, and register it in `ATS` (for career pages) or call it from `pipeline.run`. Rules:
-
-- Official or public APIs, or pages meant to be read. No logins.
-- Never for sites whose terms forbid automated access.
-- Add a test with a fake response in `backend/tests/`.
+Read-only IMAP: your email address and an app password (for Gmail, Google's app password page; 2-Step Verification must be on). The inbox is opened read-only, messages stay unread, and only job-related emails are looked at.

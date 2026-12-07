@@ -27,6 +27,7 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     "run_time": "07:30",
     "notify": False,                   # desktop notification after a run, while the dashboard is open
     "min_score": 70,                   # what counts as a strong match
+    "posted_within_days": 30,          # only jobs posted in the last 1, 7 or 30 days
 }
 
 DEFAULT_AI: dict[str, Any] = {
@@ -41,8 +42,6 @@ DEFAULT_AI: dict[str, Any] = {
 }
 
 DEFAULT_SOURCES: dict[str, Any] = {
-    "adzuna": {"enabled": False, "app_id": ""},           # free official API with India coverage; key stored as a secret
-    "career_pages": {"enabled": True, "companies": []},     # entries like "greenhouse:company-slug", "lever:slug", "ashby:slug"
     "email": {"enabled": False, "host": "imap.gmail.com", "user": "", "days": 14},
 }
 

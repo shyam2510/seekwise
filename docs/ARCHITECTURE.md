@@ -6,7 +6,7 @@
  Browser (frontend/)  <--HTTP JSON on localhost-->  Python server (backend/seekwise, FastAPI)
                                                        |-- SQLite file: data/seekwise.db
                                                        |-- Scheduler thread: daily run at your time
-                                                       |-- Source adapters: career-page APIs, Adzuna, pasted links
+                                                       |-- Job search: web search through the AI, links checked by Python
                                                        |-- Email watcher (optional, read-only IMAP)
                                                        '-- AI connector --> OpenAI | Gemini | Claude | Ollama | LM Studio | demo rules
 ```
@@ -19,7 +19,8 @@ The frontend has no build step. Opened through the server it is live; opened as 
 
 | Job | Done by | Tokens |
 |---|---|---|
-| Fetch jobs on a schedule | Python (`sources`) | none |
+| Search the web for postings (once per role) | AI web search | small, per run |
+| Open each link, drop broken ones and ones past the posted-within window | Python (`sources`) | none |
 | Normalise: experience band, CTC in LPA, notice period, work mode, role family | Python (`matching`) | none |
 | De-duplicate across sources (company, title, city fingerprint) and expire stale postings | Python + SQLite | none |
 | First filter: city (with Bangalore/Bengaluru style aliases), experience, CTC, keywords, never-show list | Python | none |

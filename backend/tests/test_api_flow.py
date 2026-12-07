@@ -10,32 +10,62 @@ def setup_user(client):
     r = client.post("/api/profile/resume", data={"text": RESUME})
     assert r.status_code == 200, r.text
     client.post("/api/preferences", json={"roles": "QA engineer, manual testing", "cities": "Bengaluru, Chennai, Remote", "expected_ctc_lpa": 14, "notice_days": 60})
-    client.post("/api/settings/sources", json={"career_pages": {"enabled": True, "companies": "greenhouse:kaveri, lever:kaveri-mobility"}})
 
 
-def test_full_run_and_dashboard(client):
+def use_gemini(client):
+    from seekwise.config import set_secret
+    client.app.state.db.set_setting("ai", {"provider": "gemini", "model_fast": "gemini-test-flash", "model_write": "gemini-test-flash"})
+    set_secret("ai_api_key", "k")
+
+
+def run(client):
+    return pipeline.run(client.app.state.db, client.app.state.ai, "manual", transport=httpx.MockTransport(conftest.fake_sources))
+
+
+def test_web_search_run_and_dashboard(client):
     setup_user(client)
-    db, ai = client.app.state.db, client.app.state.ai
-    res = pipeline.run(db, ai, "manual", transport=httpx.MockTransport(conftest.fake_sources))
+    use_gemini(client)
+    conftest.opened.clear()
+    res = run(client)
     assert res["ok"], res
-    assert res["found"] == 3          # 4 postings, 1 duplicate across Greenhouse and Lever
-    assert res["duplicates"] == 1
-    assert res["filtered"] >= 1       # Pune backend developer
-    assert res["scored"] >= 2
+    assert res["found"] == 4          # 6 results: one older than 30 days, one broken link
+    assert res["filtered"] == 2       # Pune backend developer, Hyderabad
+    assert res["scored"] == 2
+    assert not any("linkedin" in u for u in conftest.opened)
     d = client.get("/api/dashboard").json()
-    assert d["setupDone"] and d["live"]
     titles = [j["title"] for j in d["jobs"]]
-    assert "Senior Backend Developer" not in titles
-    assert d["funnel"][0]["value"] == 3
-    assert d["usage"]["usedToday"] == 0  # demo mode spends no tokens
-    # a second run reuses cached scores
-    res2 = pipeline.run(db, ai, "manual", transport=httpx.MockTransport(conftest.fake_sources))
+    assert "QA Automation Engineer" in titles and "Senior Backend Developer" not in titles
+    assert d["usage"]["usedToday"] > 0
+    feats = {f["name"] for f in d["usage"]["byFeature"]}
+    assert "Job search (web)" in feats and "Match scoring" in feats
+    res2 = run(client)                 # same results again: nothing new, nothing re-scored
     assert res2["new"] == 0 and res2["scored"] == 0
+
+
+def test_posted_within_setting(client):
+    setup_user(client)
+    use_gemini(client)
+    assert client.post("/api/preferences", json={"posted_within_days": 5}).status_code == 400
+    client.post("/api/preferences", json={"posted_within_days": 1})
+    res = run(client)
+    assert res["found"] == 2           # only "today" and "yesterday"... yesterday is 1 day old, so both kept
+    log = " ".join(l["text"] for l in client.get("/api/dashboard").json()["log"])
+    assert "24 hours" in log
+
+
+def test_without_a_search_capable_ai_nothing_is_searched(client):
+    setup_user(client)
+    res = run(client)                  # demo mode
+    assert res["found"] == 0
+    log = " ".join(l["text"] for l in client.get("/api/dashboard").json()["log"])
+    assert "needs Gemini, OpenAI or Claude" in log
 
 
 def test_tailor_outreach_and_board(client):
     setup_user(client)
-    pipeline.run(client.app.state.db, client.app.state.ai, transport=httpx.MockTransport(conftest.fake_sources))
+    use_gemini(client)
+    run(client)
+    client.app.state.db.set_setting("ai", {"provider": "demo"})
     job = client.get("/api/dashboard").json()["jobs"][0]
     r = client.post(f"/api/jobs/{job['id']}/tailor").json()
     assert r["ok"] and r["lines"]

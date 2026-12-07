@@ -78,7 +78,7 @@
   // ---------- routes ----------
   const routes = {
     overview: { title: "Overview", sub: () => `${greeting()}, ${firstName()}. Here is where your search stands.`, icon: "overview", render: overview },
-    jobs: { title: "Job feed", sub: () => "Matches from company career pages, Adzuna and links you paste, scored against your profile.", icon: "jobs", render: jobs, count: () => jobList().filter((j) => j.status === "new").length },
+    jobs: { title: "Job feed", sub: () => "Jobs found on the web and links you paste, scored against your profile.", icon: "jobs", render: jobs, count: () => jobList().filter((j) => j.status === "new").length },
     resume: { title: "Resume studio", sub: () => "Your resume, tailored per role. Nothing is added unless you confirm it.", icon: "resume", render: resume },
     applications: { title: "Applications", sub: () => "From saved to offer. You press Submit; the agent keeps the board up to date.", icon: "apps", render: applications },
     outreach: { title: "Outreach", sub: () => "Messages drafted for you to send yourself on LinkedIn.", icon: "outreach", render: outreach },
@@ -819,14 +819,13 @@
 
         <section class="card span-5">
           <h2>Where to look</h2>
-          <div class="switch"><div><b>Company career pages</b><p>The companies' own job boards, through their public APIs. Applications always go here.</p></div><input type="checkbox" class="toggle" id="cpOn" aria-label="Company career pages" ${S.career_pages.enabled ? "checked" : ""}></div>
-          <div class="field"><label for="cps">Companies to watch</label><textarea id="cps" style="min-height:90px" placeholder="greenhouse:companyname&#10;lever:companyname&#10;ashby:companyname&#10;smartrecruiters:CompanyName">${esc((S.career_pages.companies || []).join("\n"))}</textarea>
-            <span class="hint">One per line. The name is the last part of the company's jobs page address, e.g. boards.greenhouse.io/<b>name</b> or jobs.lever.co/<b>name</b>.</span></div>
-          <div class="switch"><div><b>Adzuna job search</b><p>Official API with Indian listings. Free key at developer.adzuna.com.</p></div><input type="checkbox" class="toggle" id="azOn" aria-label="Adzuna" ${S.adzuna.enabled ? "checked" : ""}></div>
-          <div class="row2"><div class="field"><label for="azId">App ID</label><input id="azId" value="${esc(S.adzuna.app_id || "")}"></div>
-            <div class="field"><label for="azKey">App key</label><input id="azKey" type="password" autocomplete="off" placeholder="${S.adzuna.has_key ? "Saved" : "Paste key"}"></div></div>
-          <button class="btn btn-primary" id="saveSrc">Save sources</button>
-          <div class="switch" style="margin-top:10px"><div><b>LinkedIn and Naukri</b><p>Not searched automatically: their terms ban bots, and your account could be restricted. Paste links in the job feed instead.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div>
+          <p style="margin:8px 0 4px">${S.web_search.available
+            ? `I search the web for your roles and cities through <b>${esc(providerName(S.web_search.provider))}</b>, prefer the company's own careers page, and open each posting to check it's real.`
+            : `Web search needs Gemini, OpenAI or Claude. <a href="#/settings" id="toAi">Connect one under Your AI</a>; until then you can paste job links in the job feed.`}</p>
+          <div class="field" style="margin-top:12px"><label for="pw">Show jobs posted in the last</label>
+            <select id="pw"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option></select></div>
+          <button class="btn btn-primary" id="saveSrc">Save</button>
+          <div class="switch" style="margin-top:10px"><div><b>LinkedIn and Naukri</b><p>Never opened or logged into, because their terms ban bots. If the web search finds a posting there, you see its summary and open it yourself.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div>
         </section>
 
         <section class="card span-7" id="emailCard">
@@ -889,8 +888,10 @@
       const r = await act(() => api("POST", "/api/preferences", { roles: getTags("roles"), cities: getTags("cities"), expected_ctc_lpa: $("#ctc").value, notice_days: $("#np").value, experience_years: $("#yrs").value, blacklist: $("#bl").value, country: $("#cty").value }), "Saved. The next run uses these.");
       if (r) refresh();
     });
+    $("#pw").value = String(Pr.posted_within_days || 30);
     $("#saveSrc").addEventListener("click", async () => {
-      const r = await act(() => api("POST", "/api/settings/sources", { career_pages: { enabled: $("#cpOn").checked, companies: $("#cps").value }, adzuna: { enabled: $("#azOn").checked, app_id: $("#azId").value.trim(), key: $("#azKey").value.trim() } }), "Sources saved");
+      const d = $("#pw").value;
+      const r = await act(() => api("POST", "/api/preferences", { posted_within_days: d }), `Saved. I'll look at jobs from the last ${d === "1" ? "24 hours" : d + " days"}.`);
       if (r) refresh();
     });
     $("#conn")?.addEventListener("click", async (e) => {
@@ -918,7 +919,7 @@
           <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${ui.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div>
           <div id="pf">${providerFields(ui.provider)}</div></section>
         <section class="card span-5"><h2>Where to look</h2>
-          ${["Company career pages|The companies' own job boards, through their public APIs.|1", "Adzuna job search|Official API with Indian listings.|1", "Job emails|Optional, read-only, job emails only.|0"].map((s) => { const [t, d, on] = s.split("|"); return `<div class="switch"><div><b>${t}</b><p>${d}</p></div><input type="checkbox" class="toggle" aria-label="${t}" ${on === "1" ? "checked" : ""}></div>`; }).join("")}
+          ${["Web search|Finds current postings for your roles and cities through your AI, preferring company career pages.|1", "Job emails|Optional, read-only, job emails only.|0"].map((s) => { const [t, d, on] = s.split("|"); return `<div class="switch"><div><b>${t}</b><p>${d}</p></div><input type="checkbox" class="toggle" aria-label="${t}" ${on === "1" ? "checked" : ""}></div>`; }).join("")}
           <div class="switch"><div><b>LinkedIn and Naukri</b><p>Not searched automatically: their terms ban bots, and your account could be restricted. Paste links instead.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div></section>
         <section class="card span-12"><h2>What Seekwise never does</h2><ul class="never" style="margin-top:10px">
           <li>Ask for or store your passwords for job sites, or keep login sessions for them.</li><li>Run bots on sites that forbid them.</li>
@@ -967,7 +968,7 @@
          <button class="provider" aria-pressed="${setupState.goal === "exceptional"}" data-g="exceptional"><b>Only the best</b><span>Matches of 85 and above</span></button>
        </div>
        <div id="schedSetup" style="margin:6px 0 14px">${scheduleBlock(P_)}</div>
-       <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for job-site passwords.</li><li>Every AI call and its cost is shown in AI usage.</li><li>To find jobs, add companies or an Adzuna key under Settings, Where to look.</li></ul></div>`,
+       <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for job-site passwords.</li><li>Every AI call and its cost is shown in AI usage.</li><li>I find jobs by searching the web through your AI (Gemini, OpenAI or Claude). In demo mode, paste job links instead.</li></ul></div>`,
     ][s];
     v.innerHTML = `<div class="setup">
       ${!LIVE ? `<div style="margin-bottom:14px">${note("Demo walk-through", "Nothing is saved here. Run Seekwise on your computer to set it up for real.")}</div>` : ""}
@@ -1062,7 +1063,7 @@
     const pill = $("#agentPill"), txt = $("#agentText"), btn = $("#runNow");
     if (pill.classList.contains("running")) return;
     if (!LIVE) {
-      const phases = ["Searching career pages and Adzuna", "Removing duplicates and filtering (no AI)", "Scoring 9 new postings with AI", "Done"];
+      const phases = ["Searching the web", "Removing duplicates and filtering (no AI)", "Scoring 9 new postings with AI", "Done"];
       pill.classList.add("running"); btn.disabled = true;
       phases.forEach((p, i) => setTimeout(() => {
         txt.textContent = i < phases.length - 1 ? `Agent running: ${p}` : "Agent idle, next run tomorrow 07:30";

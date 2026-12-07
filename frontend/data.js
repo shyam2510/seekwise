@@ -37,7 +37,7 @@ window.DEMO = {
   ],
 
   funnel: [
-    { stage: "Found", value: 412, note: "From web search and company career pages" },
+    { stage: "Found", value: 412, note: "From web search and links you pasted" },
     { stage: "Passed filter", value: 96, note: "City, experience, CTC and keyword filter (no AI)" },
     { stage: "Strong match", value: 38, note: "AI score 70 or more" },
     { stage: "Applied", value: 17, note: "You pressed Submit on the company portal" },
@@ -89,7 +89,7 @@ window.DEMO = {
     {
       id: "j1", title: "QA Automation Engineer", company: "Kaveri Mobility", kind: "Product",
       city: "Bengaluru", mode: "Hybrid", exp: "3–6 yrs", ctc: "15–20 LPA", notice: "Up to 60 days",
-      posted: "Today", source: "Company career page", score: 91, category: "Automation", status: "new",
+      posted: "Today", source: "Web search", score: 91, category: "Automation", status: "new",
       reasons: ["Selenium + Java match your last two projects", "API testing is half the role", "CTC fits your 14–18 LPA expectation"],
       missing: ["Jenkins pipelines"],
     },
@@ -103,7 +103,7 @@ window.DEMO = {
     {
       id: "j3", title: "SDET II", company: "Tessaract Labs", kind: "Startup",
       city: "Remote", mode: "Remote", exp: "3–5 yrs", ctc: "18–24 LPA", notice: "Immediate to 30 days",
-      posted: "2 days ago", source: "Company career page", score: 78, category: "Automation", status: "saved",
+      posted: "2 days ago", source: "Web search", score: 78, category: "Automation", status: "saved",
       reasons: ["Remote, which you marked as preferred", "Strong API testing focus"],
       missing: ["Playwright", "Notice period 30 days max"],
     },
@@ -124,7 +124,7 @@ window.DEMO = {
     {
       id: "j6", title: "QA Engineer, Mobile Apps", company: "Marina Commerce", kind: "GCC",
       city: "Bengaluru", mode: "Hybrid", exp: "3–6 yrs", ctc: "14–19 LPA", notice: "Up to 60 days",
-      posted: "4 days ago", source: "Company career page", score: 66, category: "Automation", status: "new",
+      posted: "4 days ago", source: "Web search", score: 66, category: "Automation", status: "new",
       reasons: ["Android and iOS app testing", "CTC fits"],
       missing: ["Appium", "Mobile test automation"],
     },
@@ -185,7 +185,7 @@ window.DEMO = {
   ],
 
   log: [
-    { time: "Today 07:30", kind: "run", text: "Daily run started. Sources: web search, 14 company career pages.", tokens: 0 },
+    { time: "Today 07:30", kind: "run", text: "Daily run started. Searching the web for QA and test automation roles, posted in the last 30 days.", tokens: 0 },
     { time: "Today 07:34", kind: "search", text: "Found 61 new postings, removed 9 duplicates and 4 expired ones.", tokens: 0 },
     { time: "Today 07:35", kind: "filter", text: "48 postings filtered out by city, experience band and CTC. 12 kept.", tokens: 0 },
     { time: "Today 07:41", kind: "score", text: "Scored 12 postings against your profile. 3 strong matches (70+). 4 scores reused from cache.", tokens: 18240 },

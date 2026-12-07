@@ -44,18 +44,17 @@ The first screen is a five-step setup: your resume, what you're looking for, you
 | Ollama / LM Studio | The app running locally. Free, and nothing leaves your computer. |
 | Any OpenAI-compatible endpoint | Its address (set provider to `custom` via the API) |
 
-Pick a cheap model for scoring (it runs most often) and a stronger one for writing. Model names are free text, so new models work without a code change. API keys go into your operating system's keychain (Windows Credential Manager, macOS Keychain), never into the browser or the database.
+You don't pick models: when you save your key, Seekwise asks the provider which models exist and chooses a fast one for scoring and a stronger one for writing. If a model is retired, it switches by itself. API keys go into your operating system's keychain (Windows Credential Manager, macOS Keychain), never into the browser or the database.
 
 ## Where jobs come from
 
 | Source | How | Login needed |
 |---|---|---|
-| Company career pages | Public job-board APIs of Greenhouse, Lever, Ashby and SmartRecruiters. You list the companies to watch in Settings, e.g. `greenhouse:companyname`. See [docs/SOURCES.md](docs/SOURCES.md). | No |
-| Adzuna | Official job-search API with Indian listings. Free key from developer.adzuna.com. | No |
+| Web search | Seekwise asks your AI to search the web (Gemini uses Google Search; OpenAI and Claude use their own web search) for your roles and cities, posted in the last 24 hours, 7 days or 30 days (you choose, default 30). It prefers the company's own careers page and opens each link to check the posting is real and read the full description. | No |
 | Links you paste | Any posting you choose. For LinkedIn and Naukri, paste the description text with the link. | No |
-| Job emails (optional) | Read-only IMAP. Updates the board when a company confirms an application or invites you to an interview. | App password, stored in the keychain |
+| Job emails (optional) | Read-only. Updates the board when a company confirms an application or invites you to an interview. Your email address plus an app password. | App password, stored in the keychain |
 
-New sources are small adapters in `backend/seekwise/sources/` with one rule: official or public APIs only.
+Web search needs Gemini, OpenAI or Claude. With a local model or in demo mode, paste links instead.
 
 ## What Seekwise will never do
 
@@ -70,7 +69,7 @@ New sources are small adapters in `backend/seekwise/sources/` with one rule: off
 
 ```
  Daily run (scheduler or "Run the agent now")
-   1. Fetch      career-page APIs, Adzuna                         Python
+   1. Search     web search through your AI, links opened to check  AI + Python
    2. Clean      de-duplicate across sources, expire old postings  Python
    3. Filter     city, experience band, CTC, keywords, blacklist   Python   (no tokens)
    4. Score      shortlist only, cached per profile version        AI       (logged, budgeted)
@@ -94,7 +93,7 @@ backend/seekwise/
   pipeline.py           the daily run
   matching.py           Python filter, skills, parsing for Indian postings
   ai/                   provider connector, token logging, budget, prompts
-  sources/              job-source adapters
+  sources/              web search, pasted links
   profile.py            resume -> facts with sources
   tailor.py             fact-cited tailoring, hallucination guard, Word export
   drift.py              direction-change detection
