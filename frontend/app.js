@@ -586,14 +586,14 @@
   }
 
   // ---------- log ----------
-  const kindIcon = { run: "run", search: "search", filter: "filter", score: "score", drift: "drift", tailor: "tailor", outreach: "outreach", portal: "portal", email: "email", budget: "budget", profile: "profile" };
+  const kindIcon = { run: "run", search: "search", filter: "filter", score: "score", drift: "drift", tailor: "tailor", outreach: "outreach", portal: "portal", email: "email", budget: "budget", profile: "profile", mcp: "spark" };
   function log(v) {
     const kinds = [["all", "Everything"], ["ai", "Used AI"], ["noai", "No AI"]];
     const list = D.log.filter((l) => ui.logFilter === "all" || (ui.logFilter === "ai" ? l.tokens > 0 : l.tokens === 0));
     v.innerHTML = `
       <div class="filters" role="group" aria-label="Filter log">${kinds.map(([k, l]) => `<button class="seg-btn" aria-pressed="${ui.logFilter === k}" data-k="${k}">${l}</button>`).join("")}</div>
       ${list.length ? `<section class="card"><ul class="timeline">${list.map((l) => `
-        <li><span class="t">${esc(l.time)}</span><span class="ic ${l.tokens ? "ai" : ""}">${icon(kindIcon[l.kind] || "spark", 16)}</span><span class="txt">${esc(l.text)}</span><span class="tok">${l.tokens ? C.fmt(l.tokens) + " tokens" : "No AI used"}</span></li>`).join("")}
+        <li><span class="t">${esc(l.time)}</span><span class="ic ${l.tokens ? "ai" : ""}">${icon(kindIcon[l.kind] || "spark", 16)}</span><span class="txt">${esc(l.text)}</span><span class="tok">${l.tokens ? C.fmt(l.tokens) + " tokens" : l.kind === "mcp" || /^Your chat AI/.test(l.text) ? "Your chat AI" : "No AI used"}</span></li>`).join("")}
       </ul></section>` : empty("Nothing logged yet", "Everything the agent does will appear here, with its token cost.")}`;
     $$("[data-k]", v).forEach((b) => b.addEventListener("click", () => { ui.logFilter = b.dataset.k; log(v); }));
   }

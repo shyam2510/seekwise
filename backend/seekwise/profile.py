@@ -62,6 +62,11 @@ def build_profile(db: Database, ai: AIClient, text: str) -> dict[str, Any]:
         "Profile setup (one time)", PROFILE_SYSTEM, PROFILE_PROMPT.format(text=clipped),
         required=["summary", "experience", "skills"], kind="write", demo=lambda: _rule_profile(clipped), max_tokens=2500,
     )
+    return save_profile(db, data, clipped)
+
+
+def save_profile(db: Database, data: dict[str, Any], clipped: str) -> dict[str, Any]:
+    """Store facts read from a resume (by Seekwise's AI, the rules, or the user's chat AI over MCP)."""
     # skills: union of what the AI found and what our vocabulary finds in the original text,
     # but only skills that literally occur in the text (guards against invented skills)
     low = clipped.lower()

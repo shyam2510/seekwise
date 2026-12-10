@@ -33,6 +33,12 @@ The first screen is a five-step setup: your resume, what you're looking for, you
 
 **Just want to look?** Open `frontend/index.html` directly in a browser. With no backend it shows fictional demo data.
 
+
+## Two ways to run it
+
+- **Dashboard version** (`start.bat`): Seekwise calls the AI through your API key (Gemini, OpenAI, Claude or a local model) and you work in the dashboard.
+- **MCP version** (`setup-mcp.bat`): your AI app (Claude Desktop, VS Code, Gemini CLI) does the searching and writing with your normal subscription, and calls Seekwise's tools for storage, filtering, the fact check and the resume rules. Same data, so the dashboard shows it all. See [docs/MCP.md](docs/MCP.md).
+
 ## Bring your own AI
 
 | Provider | What you need |
@@ -95,6 +101,8 @@ backend/seekwise/
   ai/                   provider connector, token logging, budget, prompts
   sources/              web search, pasted links
   profile.py            resume -> facts with sources
+  mcp_tools.py          the MCP version's tools (plain Python, tested)
+  mcp_server.py         registers them for MCP clients (run_mcp.py starts it)
   resume_rules.py       AI-word check, Germany/India profiles, number questions, export checklist
   skills/resume_rules.md  the resume rule book the tailoring follows
   tailor.py             fact-cited tailoring, hallucination guard, Word export

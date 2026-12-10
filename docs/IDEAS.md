@@ -93,6 +93,9 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | 48 | "Written for" picker per job: Germany, India service company or India product company, guessed from the city and company, changeable | Built |
 | 49 | Ask for a real number when a bullet has none; the answer is saved to that fact, never guessed | Built |
 | 50 | Checklist before the Word file: sourced lines, clean words, summary on top, page limit for the profile, questions answered ("Download anyway" stays possible) | Built |
+| 51 | MCP version: the user's AI app (Claude Desktop, VS Code, Gemini CLI) searches and writes with their subscription; Seekwise provides 19 tools, same database and dashboard | Built |
+| 52 | MCP guards: resume lines must be in the resume text, chat facts need the user's words, banned sites refused, job text marked as untrusted, readable tool errors | Built |
+| 53 | One-click MCP setup (`setup-mcp.bat`): installs, backs up and edits the Claude Desktop config, or prints what to paste | Built |
 | 41 | Make connecting email simpler than creating a Gmail app password (e.g. "Sign in with Google", read-only) | Open: discuss later |
 
 ## Open questions

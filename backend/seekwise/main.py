@@ -112,29 +112,7 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
 
     @app.post("/api/preferences")
     def set_prefs(body: dict = Body(...)):
-        prefs = pipeline.prefs_of(db)
-        for k in DEFAULT_PREFERENCES:
-            if k in body:
-                prefs[k] = body[k]
-        if "run_days" in body:
-            prefs["run_days"] = [d for d in pipeline.DAYS if d in (body["run_days"] or [])]
-        for k in ("schedule_enabled", "notify"):
-            if k in body:
-                prefs[k] = bool(body[k])
-        if prefs.get("run_time") and not re.match(r"^\d{2}:\d{2}$", str(prefs["run_time"])):
-            raise ValueError("Run time must look like 07:30")
-        for k in ("roles", "cities", "blacklist", "company_types"):
-            if isinstance(prefs.get(k), str):
-                prefs[k] = [x.strip() for x in prefs[k].split(",") if x.strip()]
-        if "posted_within_days" in body and int(body["posted_within_days"] or 30) not in (1, 7, 30):
-            raise ValueError("Choose 24 hours, 7 days or 30 days.")
-        for k in ("expected_ctc_lpa", "notice_days", "experience_years", "goal_target", "min_score", "posted_within_days"):
-            if prefs.get(k) in ("", None):
-                prefs[k] = None if k not in ("goal_target", "min_score", "posted_within_days") else DEFAULT_PREFERENCES[k]
-            else:
-                prefs[k] = float(prefs[k]) if k in ("expected_ctc_lpa", "experience_years") else int(float(prefs[k]))
-        db.set_setting("preferences", prefs)
-        return {"ok": True, "preferences": prefs}
+        return {"ok": True, "preferences": pipeline.update_prefs(db, body)}
 
     @app.get("/api/settings/ai")
     def get_ai():

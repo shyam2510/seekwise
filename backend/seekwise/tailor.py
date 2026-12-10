@@ -92,6 +92,12 @@ def tailor(db: Database, ai: AIClient, job_id: int) -> dict[str, Any]:
     res = ai.json("Resume tailoring", TAILOR_SYSTEM, TAILOR_PROMPT.format(facts=fact_txt[:9000], title=job["title"], company=job["company"], description=(job["description"] or "")[:5000],
                                                                            rules=resume_rules.prompt_rules(prof["key"])),
                   required=["lines"], kind="write", job_id=job_id, demo=lambda: _demo_tailor(facts, job), max_tokens=2200)
+    return store(db, job, facts, res)
+
+
+def store(db: Database, job: dict, facts: list[dict], res: dict[str, Any], by: str = "") -> dict[str, Any]:
+    """Validate a tailored resume (from Seekwise's AI or the user's chat AI) and save what survives."""
+    job_id = job["id"]
     user_skills = profile.skills(db)
     lines, dropped = validate_lines(res.get("lines") or [], facts, user_skills)
     for ln in lines:
@@ -121,11 +127,12 @@ def tailor(db: Database, ai: AIClient, job_id: int) -> dict[str, Any]:
     db.execute("INSERT INTO resumes(job_id, lines, created_at) VALUES (?,?,?)", (job_id, json.dumps(lines), now_iso()))
     open_q = db.one("SELECT COUNT(*) AS n FROM resume_questions WHERE job_id=? AND state='open'", (job_id,))["n"]
     note = f" Dropped {len(dropped)} line(s) that couldn't be traced to your facts." if dropped else ""
-    db.log("tailor", f"Tailored your resume for {job['title']} at {job['company']}. {open_q} question(s) waiting for you.{note}")
+    db.log("tailor", f"{by}Tailored your resume for {job['title']} at {job['company']}. {open_q} question(s) waiting for you.{note}")
     return {"job_id": job_id, "lines": lines, "dropped": dropped}
 
 
-def answer(db: Database, ai: AIClient, question_id: int, yes: bool, text: str | None) -> dict[str, Any]:
+def answer(db: Database, ai: AIClient | None, question_id: int, yes: bool, text: str | None) -> dict[str, Any]:
+    """Record the user's answer. With ai=None (MCP), the facts are updated but nothing is re-tailored here."""
     q = db.one("SELECT * FROM resume_questions WHERE id = ?", (question_id,))
     if not q:
         raise ValueError("Question not found")
@@ -143,6 +150,8 @@ def answer(db: Database, ai: AIClient, question_id: int, yes: bool, text: str | 
         profile.add_fact(db, "skill", q["skill"], f"Your answer, {stamp}")
         db.execute("UPDATE resume_questions SET state='yes', answer=? WHERE id=?", (detail, question_id))
         db.log("tailor", f"You confirmed {q['skill']}. Added it to your master profile.")
+        if ai is None:
+            return {"ok": True, "message": f"Added {q['skill']} to the profile. Tailor the resume again to use it."}
         tailor(db, ai, q["job_id"])
         return {"ok": True, "message": f"Added {q['skill']} and re-tailored the resume."}
     db.execute("UPDATE resume_questions SET state='no' WHERE id=?", (question_id,))
@@ -150,7 +159,7 @@ def answer(db: Database, ai: AIClient, question_id: int, yes: bool, text: str | 
     return {"ok": True, "message": f"Left out. I won't mention {q['skill']}."}
 
 
-def _answer_number(db: Database, ai: AIClient, q: dict, yes: bool, text: str | None) -> dict[str, Any]:
+def _answer_number(db: Database, ai: AIClient | None, q: dict, yes: bool, text: str | None) -> dict[str, Any]:
     fid = int(q["skill"].split(":", 1)[1])
     fact = db.one("SELECT * FROM profile_facts WHERE id = ? AND active = 1", (fid,))
     detail = (text or "").strip()
@@ -166,6 +175,8 @@ def _answer_number(db: Database, ai: AIClient, q: dict, yes: bool, text: str | N
     profile.remove_fact(db, fid)
     db.execute("UPDATE resume_questions SET state='yes', answer=? WHERE skill=?", (detail, q["skill"]))
     db.log("tailor", f"Added your number to a line in your profile: {detail}.")
+    if ai is None:
+        return {"ok": True, "message": "Added your number to the profile. Tailor the resume again to use it."}
     tailor(db, ai, q["job_id"])
     return {"ok": True, "message": "Added your number and re-tailored the resume."}
 
