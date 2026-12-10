@@ -58,6 +58,9 @@ Job: {title} at {company}
 Description:
 {description}
 
+Writing rules for this resume:
+{rules}
+
 Return JSON:
 "lines": list of {{"section": "Summary"|"Experience"|"Skills"|"Education"|"Projects", "text": string, "fact_ids": [ints], "change": "same"|"reworded"|"moved up"|"shortened"}},
   ordered as the tailored resume should read, most relevant first within each section, at most 14 lines;

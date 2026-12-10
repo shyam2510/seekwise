@@ -342,11 +342,11 @@
     try { R = await api("GET", `/api/jobs/${jobId}/resume`); } catch (e) { if (my === routeSeq) v.innerHTML = empty("Couldn't load this job", esc(e.message)); return; }
     if (my !== routeSeq) return;
     const master = R.master.map((f) => ({ section: f.section, text: f.text, src: f.source }));
-    const tailored = (R.resume?.lines || []).map((l) => ({ section: l.section, text: l.text, src: l.source, change: l.change }));
+    const tailored = (R.resume?.lines || []).map((l, i) => ({ idx: i, section: l.section, text: l.text, src: l.source, change: l.change, flags: l.flags || [] }));
     drawResume(v, {
       job: R.job, master, tailored, hasResume: !!R.resume,
       questions: R.questions.map((q) => ({ id: q.id, skill: q.skill, ask: q.question, state: q.state })),
-      choices: jobs_.slice(0, 30),
+      choices: jobs_.slice(0, 30), profile: R.profile, checks: R.checks || [], ready: !!R.ready,
     });
   }
   function resumeDemo(v) {
@@ -354,11 +354,30 @@
     const tailored = [...D.resume.tailored];
     const q = D.resume.questions[0];
     if (demo.answered?.yes) tailored.push({ section: "Experience", text: demo.answered.text, src: "Your answer, 5 Dec", change: "added after you confirmed" });
-    drawResume(v, { job, master: D.resume.master, tailored, hasResume: true, questions: [{ ...q, state: demo.answered ? (demo.answered.yes ? "yes" : "no") : "open" }], choices: [] });
+    drawResume(v, { job, master: D.resume.master, tailored, hasResume: true, questions: [{ ...q, state: demo.answered ? (demo.answered.yes ? "yes" : "no") : "open" }], choices: [], ready: true, checks: [] });
   }
   function drawResume(v, M) {
     const openQ = M.questions.filter((q) => q.state === "open");
     const doneQ = M.questions.filter((q) => q.state !== "open");
+    const isNum = (q) => /^number:/.test(q.skill || "");
+    const qLabel = (q) => isNum(q) ? (q.state === "yes" ? "a number added" : "a number skipped") : `${q.skill} (${q.state === "yes" ? "added" : "left out"})`;
+    const P = M.profile;
+    const dlHref = LIVE ? `/api/jobs/${M.job.id}/resume.docx` : "#";
+    const dlBtn = !M.hasResume ? "" : M.ready || !LIVE
+      ? `<a class="btn btn-primary" href="${dlHref}" ${LIVE ? "" : "data-demo-dl"}>Download Word</a>`
+      : `<a class="btn" href="${dlHref}?force=1" title="Some checks below haven't passed yet">Download anyway</a>`;
+    const rulesRow = M.hasResume && P ? `
+        <section class="card span-5">
+          <h2>Written for</h2>
+          <label class="hint" style="display:block;margin-top:8px"><select id="pickProfile">${P.options.map((o) => `<option value="${o.key}" ${o.key === P.key ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>
+          <p class="hint" style="margin-top:6px">${esc(P.reason)}.</p>
+          <p style="margin-top:8px">${esc(P.summary)}</p>
+          <p class="hint" style="margin-top:4px">Up to ${P.pages} page${P.pages > 1 ? "s" : ""}. ${esc(P.photo)}</p>
+        </section>
+        <section class="card span-7">
+          <h2>Before you download</h2>
+          <ul class="checks">${M.checks.map((c) => `<li class="${c.ok ? "ok" : "todo"}"><span class="tick" aria-hidden="true">${c.ok ? "✓" : "!"}</span><div><b>${esc(c.item)}</b><span class="hint">${esc(c.detail)}</span></div></li>`).join("")}</ul>
+        </section>` : "";
     v.innerHTML = `
       <div class="grid g-12">
         <section class="card span-8">
@@ -369,15 +388,18 @@
         <section class="card span-4">
           <h2>Next steps</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-            ${M.hasResume ? `<a class="btn btn-primary" ${LIVE ? `href="/api/jobs/${M.job.id}/resume.docx"` : `href="#" data-demo-dl`}>Download Word</a>` : ""}
+            ${dlBtn}
             <button class="btn" id="retailor">${M.hasResume ? "Tailor again" : "Tailor my resume"}</button>
             <button class="btn" id="note">Draft a LinkedIn note</button>
             ${M.job.applyUrl ? `<a class="btn" href="${esc(M.job.applyUrl)}" target="_blank" rel="noopener">Open the application form</a>` : ""}
             <button class="btn btn-ghost" id="submitted">I've submitted it</button>
           </div>
         </section>
-        <section class="span-12" id="qSlot">${openQ.map((q) => `<div class="q-card" data-q="${q.id}">${note("One question before I finish", esc(q.ask), `<button class="btn btn-primary btn-sm" data-a="yes">Yes, I have</button><button class="btn btn-sm" data-a="no">No, leave it out</button>`)}</div>`).join("")}
-          ${doneQ.length ? `<p class="hint" style="margin-top:10px">Answered: ${doneQ.map((q) => `${esc(q.skill)} (${q.state === "yes" ? "added" : "left out"})`).join(", ")}</p>` : ""}</section>
+        <section class="span-12" id="qSlot">${openQ.map((q) => `<div class="q-card" data-q="${q.id}" ${isNum(q) ? "data-num" : ""}>${isNum(q)
+            ? note("One number would make this line stronger", esc(q.ask), `<button class="btn btn-primary btn-sm" data-a="yes">Add a number</button><button class="btn btn-sm" data-a="no">I don't know</button>`)
+            : note("One question before I finish", esc(q.ask), `<button class="btn btn-primary btn-sm" data-a="yes">Yes, I have</button><button class="btn btn-sm" data-a="no">No, leave it out</button>`)}</div>`).join("")}
+          ${doneQ.length ? `<p class="hint" style="margin-top:10px">Answered: ${doneQ.map((q) => esc(qLabel(q))).join(", ")}</p>` : ""}</section>
+        ${rulesRow}
         <section class="span-12 resume-cols">
           <div class="card"><h2>Your master profile</h2>${masterHtml(M.master)}</div>
           <div class="card"><h2>Tailored for this role</h2>${M.tailored.map((l) => line(l, true)).join("") || `<p class="hint" style="margin-top:8px">Not tailored yet. Press Tailor my resume.</p>`}</div>
@@ -385,6 +407,16 @@
       </div>`;
 
     $("#pickJob")?.addEventListener("change", (e) => { location.hash = `#/resume?job=${e.target.value}`; });
+    $("#pickProfile")?.addEventListener("change", async (e) => {
+      const r = await act(() => api("POST", `/api/jobs/${M.job.id}/resume/profile`, { profile: e.target.value }));
+      if (r) resume(v);
+    });
+    $$("[data-fix]", v).forEach((b) => b.addEventListener("click", async () => {
+      if (!LIVE) { toast("Run Seekwise on your computer to fix words."); return; }
+      b.disabled = true;
+      const r = await act(() => api("POST", `/api/jobs/${M.job.id}/resume/word`, { line: Number(b.dataset.line), word: b.dataset.word, action: b.dataset.fix }));
+      if (r) resume(v); else b.disabled = false;
+    }));
     $("[data-demo-dl]")?.addEventListener("click", (e) => { e.preventDefault(); toast("In the demo there's nothing to download. Run Seekwise on your computer."); });
     $("#retailor").addEventListener("click", async (e) => {
       if (!LIVE) { toast("The demo shows a finished example. Run Seekwise on your computer to tailor real resumes."); return; }
@@ -412,10 +444,13 @@
           return;
         }
         const acts = card.querySelector(".actions");
-        acts.outerHTML = `<form class="actions qf" style="grid-column:2"><textarea aria-label="Describe your experience" class="in-note" style="flex:1;min-width:240px;min-height:64px" placeholder="In one or two lines: what did you do with it? I'll use your words.">${LIVE ? "" : "Set up nightly Jenkins jobs that ran the Selenium regression suite and posted results to Slack."}</textarea><button class="btn btn-primary btn-sm">Add to my profile</button></form>`;
+        const num = card.hasAttribute("data-num");
+        acts.outerHTML = num
+          ? `<form class="actions qf" style="grid-column:2"><input aria-label="The number" class="in-note" style="flex:1;min-width:240px" placeholder="e.g. about 40 test cases, or from 20 minutes to 2"><button class="btn btn-primary btn-sm">Add it</button></form>`
+          : `<form class="actions qf" style="grid-column:2"><textarea aria-label="Describe your experience" class="in-note" style="flex:1;min-width:240px;min-height:64px" placeholder="In one or two lines: what did you do with it? I'll use your words.">${LIVE ? "" : "Set up nightly Jenkins jobs that ran the Selenium regression suite and posted results to Slack."}</textarea><button class="btn btn-primary btn-sm">Add to my profile</button></form>`;
         card.querySelector(".qf").addEventListener("submit", async (e) => {
           e.preventDefault();
-          const text = e.target.querySelector("textarea").value.trim();
+          const text = e.target.querySelector("textarea, input").value.trim();
           if (LIVE) {
             e.target.querySelector("button").disabled = true;
             const r = await act(() => api("POST", `/api/questions/${qid}`, { yes: true, text }));
@@ -437,7 +472,13 @@
     const ch = l.change || "same";
     const cls = !tailored ? "" : ch === "same" || ch === "moved up" ? "" : /added after/.test(ch) || /^Your answer/.test(l.src || "") ? "new" : "changed";
     const sec = { summary: "Summary", experience: "Experience", skill: "Skill", education: "Education", project: "Project", other: "Other" }[l.section] || l.section;
-    return `<div class="r-line ${cls}"><div class="sec">${esc(sec)}</div><div>${esc(l.text)}</div><div class="src"><span class="chip">${esc(l.src)}</span>${tailored && ch !== "same" ? `<span class="chip ${cls === "new" ? "good" : ""}">${esc(ch)}</span>` : ""}</div></div>`;
+    const flags = tailored ? l.flags || [] : [];
+    let body = esc(l.text);
+    flags.forEach((f) => { body = body.replace(new RegExp(`(^|[^\\w-])(${f.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\w-])`, "i"), `$1<mark class="flag" title="${esc(f.why)}">$2</mark>`); });
+    const fixes = flags.map((f) => `<span class="fix"><span class="hint">${esc(f.why)}:</span>
+        <button class="btn btn-sm" data-fix="swap" data-line="${l.idx}" data-word="${esc(f.key)}">${f.swap ? `Use “${esc(f.swap)}”` : `Cut “${esc(f.word)}”`}</button>
+        <button class="btn btn-sm btn-ghost" data-fix="keep" data-line="${l.idx}" data-word="${esc(f.key)}">Keep</button></span>`).join("");
+    return `<div class="r-line ${cls} ${flags.length ? "flagged" : ""}"><div class="sec">${esc(sec)}</div><div>${body}</div>${fixes ? `<div class="fixes">${fixes}</div>` : ""}<div class="src"><span class="chip">${esc(l.src)}</span>${tailored && ch !== "same" ? `<span class="chip ${cls === "new" ? "good" : ""}">${esc(ch)}</span>` : ""}</div></div>`;
   }
 
   // ---------- applications ----------

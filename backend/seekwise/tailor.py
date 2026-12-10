@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from datetime import date
 from typing import Any
 
-from . import profile
+from . import profile, resume_rules
 from .ai import AIClient
 from .ai.prompts import TAILOR_PROMPT, TAILOR_SYSTEM
 from .db import Database, now_iso
@@ -87,10 +88,14 @@ def tailor(db: Database, ai: AIClient, job_id: int) -> dict[str, Any]:
     if not facts:
         raise ValueError("Add your resume first, so there is something to tailor.")
     fact_txt = "\n".join(f"{f['id']}: {f['section']}: {f['text']}" for f in facts)
-    res = ai.json("Resume tailoring", TAILOR_SYSTEM, TAILOR_PROMPT.format(facts=fact_txt[:9000], title=job["title"], company=job["company"], description=(job["description"] or "")[:5000]),
+    prof = resume_rules.profile_for(db, job)
+    res = ai.json("Resume tailoring", TAILOR_SYSTEM, TAILOR_PROMPT.format(facts=fact_txt[:9000], title=job["title"], company=job["company"], description=(job["description"] or "")[:5000],
+                                                                           rules=resume_rules.prompt_rules(prof["key"])),
                   required=["lines"], kind="write", job_id=job_id, demo=lambda: _demo_tailor(facts, job), max_tokens=2200)
     user_skills = profile.skills(db)
     lines, dropped = validate_lines(res.get("lines") or [], facts, user_skills)
+    for ln in lines:
+        ln["flags"] = resume_rules.check_text(ln["text"])
 
     # questions: only for skills the user hasn't already answered
     answered = {r["skill"].lower(): r["state"] for r in db.query("SELECT skill, state FROM resume_questions WHERE state != 'open'")}
@@ -101,6 +106,17 @@ def tailor(db: Database, ai: AIClient, job_id: int) -> dict[str, Any]:
             continue
         db.execute("INSERT OR IGNORE INTO resume_questions(job_id, skill, question, created_at) VALUES (?,?,?,?)",
                    (job_id, skill, str(q.get("question") or f"Have you worked with {skill}?"), now_iso()))
+
+    # numbers: ask for a real figure where a line has none (never guessed)
+    asked = 0
+    answered = set(answered) | {r["skill"] for r in db.query("SELECT skill FROM resume_questions WHERE skill LIKE 'number:%'")}
+    for ln in lines:
+        q = resume_rules.number_question(ln)
+        key = f"number:{ln['fact_ids'][0]}"
+        if not q or len(ln["fact_ids"]) != 1 or key in answered or asked >= 2:
+            continue
+        db.execute("INSERT OR IGNORE INTO resume_questions(job_id, skill, question, created_at) VALUES (?,?,?,?)", (job_id, key, q, now_iso()))
+        asked += 1
 
     db.execute("INSERT INTO resumes(job_id, lines, created_at) VALUES (?,?,?)", (job_id, json.dumps(lines), now_iso()))
     open_q = db.one("SELECT COUNT(*) AS n FROM resume_questions WHERE job_id=? AND state='open'", (job_id,))["n"]
@@ -113,6 +129,8 @@ def answer(db: Database, ai: AIClient, question_id: int, yes: bool, text: str | 
     q = db.one("SELECT * FROM resume_questions WHERE id = ?", (question_id,))
     if not q:
         raise ValueError("Question not found")
+    if q["skill"].startswith("number:"):
+        return _answer_number(db, ai, q, yes, text)
     if yes:
         detail = (text or "").strip()
         if len(detail) < 8:
@@ -132,11 +150,68 @@ def answer(db: Database, ai: AIClient, question_id: int, yes: bool, text: str | 
     return {"ok": True, "message": f"Left out. I won't mention {q['skill']}."}
 
 
+def _answer_number(db: Database, ai: AIClient, q: dict, yes: bool, text: str | None) -> dict[str, Any]:
+    fid = int(q["skill"].split(":", 1)[1])
+    fact = db.one("SELECT * FROM profile_facts WHERE id = ? AND active = 1", (fid,))
+    detail = (text or "").strip()
+    if not yes or not fact:
+        db.execute("UPDATE resume_questions SET state='no' WHERE skill=?", (q["skill"],))
+        db.log("tailor", "No number for that line. It stays as it is; I won't guess one.")
+        return {"ok": True, "message": "Left as it is. I won't guess a number."}
+    if not re.search(r"\d", detail) and not re.search(r"\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|half)\b", detail, re.I):
+        raise ValueError("Add the number itself, e.g. \"about 40 test cases\" or \"from 20 minutes to 2\".")
+    d = date.today()
+    new_text = f"{fact['text'].rstrip('. ')} ({detail.rstrip('.')})."
+    profile.add_fact(db, fact["section"], new_text, f"{fact['source']}, number from your answer {d.day} {d.strftime('%b %Y')}")
+    profile.remove_fact(db, fid)
+    db.execute("UPDATE resume_questions SET state='yes', answer=? WHERE skill=?", (detail, q["skill"]))
+    db.log("tailor", f"Added your number to a line in your profile: {detail}.")
+    tailor(db, ai, q["job_id"])
+    return {"ok": True, "message": "Added your number and re-tailored the resume."}
+
+
+def fix_word(db: Database, job_id: int, index: int, key: str, action: str) -> dict[str, Any]:
+    """Swap one flagged word for the plain one, or keep it. Only touches the latest tailored resume."""
+    r = db.one("SELECT * FROM resumes WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,))
+    if not r:
+        raise ValueError("Tailor the resume first.")
+    lines = json.loads(r["lines"])
+    if not 0 <= index < len(lines):
+        raise ValueError("That line no longer exists. Reload the page.")
+    ln = lines[index]
+    flag = next((f for f in ln.get("flags") or [] if f["key"] == key), None)
+    if not flag:
+        raise ValueError("That word is already sorted.")
+    if action == "keep":
+        ln.setdefault("kept", []).append(key)
+        msg = f"Kept \"{flag['word']}\"."
+    else:
+        ln["text"] = resume_rules.swap_word(ln["text"], flag["word"], flag["swap"])
+        ln["change"] = "plain words"
+        msg = f"Swapped \"{flag['word']}\"" + (f" for \"{flag['swap']}\"." if flag["swap"] else " out.")
+    ln["flags"] = resume_rules.check_text(ln["text"], ln.get("kept"))
+    db.execute("UPDATE resumes SET lines = ? WHERE id = ?", (json.dumps(lines), r["id"]))
+    return {"ok": True, "message": msg, "line": ln}
+
+
+def review(db: Database, job: dict) -> dict[str, Any]:
+    """Profile + checklist for the studio page and the export gate."""
+    prof = resume_rules.profile_for(db, job)
+    res = latest(db, job["id"])
+    lines = res["lines"] if res else []
+    open_q = db.one("SELECT COUNT(*) AS n FROM resume_questions WHERE job_id=? AND state='open'", (job["id"],))["n"]
+    checks = resume_rules.checklist(lines, prof, open_q) if lines else []
+    return {"profile": prof, "checks": checks, "ready": bool(checks) and all(c["ok"] for c in checks)}
+
+
 def latest(db: Database, job_id: int) -> dict[str, Any] | None:
     r = db.one("SELECT * FROM resumes WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,))
     if not r:
         return None
-    return {"job_id": job_id, "lines": json.loads(r["lines"]), "created_at": r["created_at"]}
+    lines = json.loads(r["lines"])
+    for ln in lines:
+        ln["flags"] = resume_rules.check_text(ln["text"], ln.get("kept"))
+    return {"job_id": job_id, "lines": lines, "created_at": r["created_at"]}
 
 
 def to_docx(db: Database, job_id: int) -> bytes:

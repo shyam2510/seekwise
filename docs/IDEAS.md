@@ -88,6 +88,11 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | 43 | No model fields: Seekwise asks the provider which models exist and picks a fast one for scoring and a stronger one for writing; a retired model is replaced automatically | Built |
 | 44 | One job source: web search through the user's AI (no company lists, no Adzuna); career-page and Adzuna sources removed | Built |
 | 45 | Setting: only jobs posted in the last 24 hours, 7 days or 30 days (default 30) | Built |
+| 46 | Resume rules file (`backend/seekwise/skills/resume_rules.md`): truth first, ATS-safe format, the 7-second scan, the X-Y-Z bullet, Germany / India service / India product profiles | Built |
+| 47 | AI-word and cliche check: flagged words are underlined in the studio with a plain swap or Keep; the rules are also given to the AI when tailoring | Built |
+| 48 | "Written for" picker per job: Germany, India service company or India product company, guessed from the city and company, changeable | Built |
+| 49 | Ask for a real number when a bullet has none; the answer is saved to that fact, never guessed | Built |
+| 50 | Checklist before the Word file: sourced lines, clean words, summary on top, page limit for the profile, questions answered ("Download anyway" stays possible) | Built |
 | 41 | Make connecting email simpler than creating a Gmail app password (e.g. "Sign in with Google", read-only) | Open: discuss later |
 
 ## Open questions

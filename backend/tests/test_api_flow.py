@@ -75,7 +75,12 @@ def test_tailor_outreach_and_board(client):
     assert len(o["text"]) <= 200
     client.post(f"/api/jobs/{job['id']}/stage", json={"stage": "applied"})
     assert client.get("/api/dashboard").json()["applications"]["Applied"]
-    assert client.get(f"/api/jobs/{job['id']}/resume.docx").status_code == 200
+    r = client.get(f"/api/jobs/{job['id']}/resume")
+    assert r.json()["profile"]["key"] in ("in_service", "in_product") and r.json()["checks"]
+    if not r.json()["ready"]:
+        blocked = client.get(f"/api/jobs/{job['id']}/resume.docx")
+        assert blocked.status_code == 409 and "Not ready yet" in blocked.json()["detail"]
+    assert client.get(f"/api/jobs/{job['id']}/resume.docx?force=1").status_code == 200
 
 
 def test_drift_suggestion_and_answer(client):

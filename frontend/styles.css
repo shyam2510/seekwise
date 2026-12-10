@@ -340,3 +340,16 @@ svg.score text { font-family: var(--display); font-size: 16px; font-weight: 700;
 .status-line { margin: 10px 0 0; font-size: 0.9rem; min-height: 1.2em; }
 .status-line.ok { color: var(--good-text); }
 .status-line.bad { color: #a32828; }
+
+/* resume rules: flagged words, fixes, checklist */
+.r-line.flagged { border-color: #f6dc9c; }
+mark.flag { background: var(--marigold-soft); color: inherit; border-bottom: 2px solid var(--marigold-deep); padding: 0 2px; border-radius: 3px; }
+.r-line .fixes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.r-line .fix { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.checks { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.checks li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; }
+.checks li div { display: flex; flex-direction: column; }
+.checks .tick { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; margin-top: 1px; }
+.checks li.ok .tick { background: #e8f7ea; color: var(--good-text); }
+.checks li.todo .tick { background: var(--marigold-soft); color: var(--marigold-deep); }
+#pickProfile { margin-top: 2px; }

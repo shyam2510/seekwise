@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import dashboard, drift, emailwatch, outreach, pipeline, profile, tailor
+from . import dashboard, drift, emailwatch, outreach, pipeline, profile, resume_rules, tailor
 from .ai import AIClient, AIError
 from .config import DB_PATH, DEFAULT_AI, DEFAULT_PREFERENCES, FRONTEND_DIR, PROVIDER_DEFAULTS, get_secret, set_secret
 from .db import Database, now_iso
@@ -291,11 +291,30 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
             "resume": tailor.latest(db, job_id),
             "questions": db.query("SELECT * FROM resume_questions WHERE job_id=? ORDER BY id", (job_id,)),
             "master": profile.facts(db),
+            **tailor.review(db, j),
         }
 
+    @app.post("/api/jobs/{job_id}/resume/profile")
+    def set_resume_profile(job_id: int, body: dict = Body(...)):
+        _job_or_404(job_id)
+        key = body.get("profile")
+        if key not in resume_rules.PROFILES:
+            raise HTTPException(400, "Pick Germany, India service company or India product company.")
+        db.set_setting(f"resume_profile_{job_id}", key)
+        return {"ok": True, "message": f"Set to {resume_rules.PROFILES[key]['label']}. Press Tailor again to apply it."}
+
+    @app.post("/api/jobs/{job_id}/resume/word")
+    def fix_resume_word(job_id: int, body: dict = Body(...)):
+        _job_or_404(job_id)
+        return tailor.fix_word(db, job_id, int(body.get("line", -1)), str(body.get("word") or ""), "keep" if body.get("action") == "keep" else "swap")
+
     @app.get("/api/jobs/{job_id}/resume.docx")
-    def resume_docx(job_id: int):
+    def resume_docx(job_id: int, force: bool = False):
         j = _job_or_404(job_id)
+        rv = tailor.review(db, j)
+        if not force and not rv["ready"]:
+            failing = "; ".join(c["item"] for c in rv["checks"] if not c["ok"]) or "Tailor the resume first"
+            raise HTTPException(409, f"Not ready yet: {failing}.")
         data = tailor.to_docx(db, job_id)
         name = "".join(ch for ch in f"Resume {j['company']} {j['title']}" if ch.isalnum() or ch in " -_")[:80].strip() + ".docx"
         return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

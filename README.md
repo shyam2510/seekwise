@@ -95,6 +95,8 @@ backend/seekwise/
   ai/                   provider connector, token logging, budget, prompts
   sources/              web search, pasted links
   profile.py            resume -> facts with sources
+  resume_rules.py       AI-word check, Germany/India profiles, number questions, export checklist
+  skills/resume_rules.md  the resume rule book the tailoring follows
   tailor.py             fact-cited tailoring, hallucination guard, Word export
   drift.py              direction-change detection
   outreach.py           LinkedIn notes
