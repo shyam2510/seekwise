@@ -23,6 +23,9 @@ if not exist ".venv\mcp.ok" (
 )
 
 echo.
+".venv\Scripts\python.exe" run_mcp.py --check || goto checkfail
+
+echo.
 echo  Seekwise can add itself to Claude Desktop now. Your current Claude settings are backed up first.
 choice /c YN /m " Add Seekwise to Claude Desktop"
 if errorlevel 2 (
@@ -37,6 +40,12 @@ exit /b 0
 echo.
 echo  Seekwise needs Python 3.10 or newer, and none was found.
 echo  Install it from https://www.python.org/downloads/ and tick "Add python.exe to PATH", then run this again.
+pause
+exit /b 1
+
+:checkfail
+echo.
+echo  The Seekwise MCP server could not start. Send a screenshot of this window.
 pause
 exit /b 1
 

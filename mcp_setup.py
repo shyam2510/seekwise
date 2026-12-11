@@ -24,45 +24,58 @@ def entry() -> dict:
     return {"command": python_path(), "args": [str(HERE / "run_mcp.py")]}
 
 
-def claude_config_path() -> Path | None:
+def claude_config_paths() -> list[Path]:
+    """Every place Claude Desktop may read its config from on this computer.
+
+    The Microsoft Store / MSIX build keeps its own copy inside a package folder, so on Windows
+    Seekwise writes to each place that exists (plus the normal one), not just the first.
+    """
+    found: list[Path] = []
     if os.name == "nt":
-        appdata = os.environ.get("APPDATA")
-        candidates = [Path(appdata) / "Claude" / "claude_desktop_config.json"] if appdata else []
-        local = os.environ.get("LOCALAPPDATA")
-        if local:   # Microsoft Store install keeps it in a package folder
-            candidates += sorted((Path(local) / "Packages").glob("Claude_*/LocalCache/Roaming/Claude/claude_desktop_config.json"))
+        appdata, local = os.environ.get("APPDATA"), os.environ.get("LOCALAPPDATA")
+        if local:
+            for pkg in sorted((Path(local) / "Packages").glob("*Claude*")):
+                found.append(pkg / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json")
+        if appdata:
+            found.append(Path(appdata) / "Claude" / "claude_desktop_config.json")
     elif sys.platform == "darwin":
-        candidates = [Path.home() / "Library/Application Support/Claude/claude_desktop_config.json"]
+        found.append(Path.home() / "Library/Application Support/Claude/claude_desktop_config.json")
     else:
-        candidates = [Path.home() / ".config/Claude/claude_desktop_config.json"]
-    for c in candidates:
-        if c.exists():
-            return c
-    return candidates[0] if candidates else None
+        found.append(Path.home() / ".config/Claude/claude_desktop_config.json")
+    return found
 
 
-def install() -> int:
-    path = claude_config_path()
-    if not path:
-        print("Could not work out where Claude Desktop keeps its settings. Use the manual steps shown without --install.")
-        return 1
+def _write(path: Path) -> bool:
     data = {}
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8") or "{}")
+            data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
         except json.JSONDecodeError:
-            print(f"{path} is not valid JSON, so I left it alone. Fix it or add Seekwise by hand (see below).")
-            return 1
+            print(f"  Skipped {path}: it is not valid JSON, so I left it alone.")
+            return False
         backup = path.with_name(f"claude_desktop_config.backup-{datetime.now():%Y%m%d-%H%M%S}.json")
         shutil.copy2(path, backup)
-        print(f"Backup of your current settings: {backup}")
+        print(f"  Backup: {backup}")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
     data.setdefault("mcpServers", {})["seekwise"] = entry()
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    print(f"Added Seekwise to {path}")
-    print("Now quit Claude Desktop fully (also from the system tray) and open it again.")
+    print(f"  Added Seekwise to {path}")
+    return True
+
+
+def install() -> int:
+    paths = claude_config_paths()
+    if not paths:
+        print("Could not work out where Claude Desktop keeps its settings. Use the manual steps below.")
+        return 1
+    ok = [p for p in paths if _write(p)]
+    if not ok:
+        return 1
+    print("\nNow quit Claude Desktop fully (right-click its icon in the system tray > Quit) and open it again.")
+    print("Check: Claude > Settings > Developer should list \"seekwise\" as running.")
     print('Then ask Claude: "Use Seekwise and run my daily job search."')
+    print("If it is not listed, open Settings > Developer > Edit Config in Claude and paste the Claude Desktop block below.")
     return 0
 
 
@@ -81,6 +94,6 @@ def show() -> None:
 if __name__ == "__main__":
     if "--install" in sys.argv:
         code = install()
-        show() if code else None
+        show()
         sys.exit(code)
     show()
