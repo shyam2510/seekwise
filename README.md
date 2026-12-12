@@ -70,9 +70,9 @@ flowchart LR
      }
    }
    ```
-3. **Open the config file from Claude itself:** Settings → Desktop app → Extensions → **Edit config**. Use this button rather than looking for the file yourself; it opens the file your Claude actually reads.
-4. **Paste and save.** If the file is empty or `{}`, replace everything with the block. If it already has an `"mcpServers"` section, add only the `"seekwise": {...}` part inside it.
-5. **Quit Claude fully** (right-click the Claude icon in the system tray → Quit), open it again, and check **Local MCP servers** on the same Extensions page. Then ask: *"Use Seekwise and run my daily job search."*
+3. **Quit Claude fully first** (right-click the Claude icon in the system tray → Quit). Claude rewrites this file while it runs, so an edit made while it is open can be lost. Then **open the config file:** in Claude it is Settings → Desktop app → Extensions → **Edit config**, so note the file it shows you, quit Claude, and open that file in Notepad. On the Microsoft Store build it is `%LOCALAPPDATA%\Packages\Claude_<letters>\LocalCache\Roaming\Claude\claude_desktop_config.json`.
+4. **Paste and save.** If the file is empty or `{}`, replace everything with the block. If it has other settings, put the `"mcpServers": {...},` part right after the first `{` (note the comma at the end). If it already has an `"mcpServers"` section, add only the `"seekwise": {...}` part inside it.
+5. **Open Claude again** and check **Local MCP servers** on the same Extensions page. Then ask: *"Use Seekwise and run my daily job search."*
 
 VS Code and Gemini CLI: `setup-mcp.bat` prints their blocks too. macOS/Linux: `pip install -r requirements-mcp.txt`, then `python3 mcp_setup.py`. More in [docs/MCP.md](docs/MCP.md).
 
