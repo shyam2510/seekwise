@@ -27,6 +27,7 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     "run_time": "07:30",
     "notify": False,                   # desktop notification after a run, while the dashboard is open
     "min_score": 70,                   # what counts as a strong match
+    "job_sites": ["Company career pages"],   # where the AI searches; job boards are link-only (sources/sites.py)
     "posted_within_days": 30,          # only jobs posted in the last 1, 7 or 30 days
 }
 

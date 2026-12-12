@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import dashboard, drift, emailwatch, outreach, pipeline, profile, resume_rules, tailor
 from .ai import AIClient, AIError
+from .sources import sites
 from .config import DB_PATH, DEFAULT_AI, FRONTEND_DIR, PROVIDER_DEFAULTS, get_secret, set_secret
 from .db import Database, now_iso
 
@@ -192,6 +193,8 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
     def get_sources():
         s = pipeline.sources_of(db)
         s["web_search"] = {"available": ai.can_search, "provider": ai.cfg["provider"]}
+        prefs = pipeline.prefs_of(db)
+        s["job_sites"] = {"catalog": [x["name"] for x in sites.catalog(prefs.get("country"))], "chosen": sites.chosen(prefs)}
         s["email"]["connected"] = bool(s["email"].get("enabled") and get_secret("email_password"))
         return s
 

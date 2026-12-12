@@ -21,7 +21,7 @@ from . import outreach, pipeline, profile, resume_rules, tailor
 from .config import DATA_DIR
 from .db import Database, now_iso
 from .matching import prefilter
-from .sources import BLOCKED_HOSTS, RawJob, parse_posted
+from .sources import RawJob, parse_posted, sites
 
 BY = "Your chat AI"            # shown in the agent log and as the model name on scores
 STAGES = ("saved", "ready", "applied", "interview", "offer", "closed")
@@ -72,7 +72,7 @@ class Tools:
             "next_step": nxt,
             "dashboard": "The user can see everything at http://localhost:8000 after double-clicking start.bat (port may differ if busy).",
             "rules": ["Never invent anything about the user. Every resume line must come from their facts.",
-                      "Never open or search LinkedIn, Naukri, Indeed, Glassdoor, foundit or Instahyre pages; use the company's own career page or other sites.",
+                      "Never open pages on job boards (LinkedIn, Naukri, Indeed, StepStone ... see get_search_plan): use only the search result and keep the link. Company career pages may be opened.",
                       "Never apply or press submit. The user applies themselves.",
                       "Only record answers and stage changes the user actually gave you."],
         }
@@ -147,11 +147,13 @@ class Tools:
         return {
             "roles": prefs["roles"][:5], "cities": prefs["cities"], "country": country, "posted_since": since,
             "experience_years": prefs.get("experience_years"), "expected_ctc_lpa": prefs.get("expected_ctc_lpa"),
-            "do_not_open": list(BLOCKED_HOSTS),
+            "job_sites": [{"name": x["name"], "site": x.get("domain"), "may_open": x["rule"] == "open"} for x in sites.chosen(prefs)],
+            "do_not_open": list(sites.link_only_hosts(prefs)),
             "how": ("Search the web for each role in the user's cities and country, posted on or after posted_since. "
-                    "Prefer the company's own career page. Open each posting to read the real text. "
-                    "Do not open or quote the sites in do_not_open. Then call save_jobs once with all postings "
-                    "(title, company, city, url, description with the real requirements, posted date if shown)."),
+                    + sites.prompt_lines(prefs) + " "
+                    "Open postings on company career pages to read the real text. Never open pages on the sites in do_not_open: "
+                    "for those, use only the search result's title and summary, and keep their link. "
+                    "Then call save_jobs once with all postings (title, company, city, url, description, posted date if shown)."),
         }
 
     def save_jobs(self, jobs: list[dict]) -> dict[str, Any]:
@@ -169,9 +171,7 @@ class Tools:
             if not title or not company:
                 out["refused"].append({"job": title or url, "why": "Needs a title and a company."})
                 continue
-            if url and any(h in url.lower() for h in BLOCKED_HOSTS):
-                out["refused"].append({"job": f"{title}, {company}", "why": "From a site that bans automated access. Find the company's own posting instead."})
-                continue
+            link_only = sites.is_link_only(url, prefs)
             posted = parse_posted(str(j.get("posted") or "")) if j.get("posted") else None
             if posted and posted < cutoff:
                 out["refused"].append({"job": f"{title}, {company}", "why": f"Posted {posted}, older than the user's {days}-day window."})
@@ -180,7 +180,7 @@ class Tools:
                          url=url, apply_url=url, description=str(j.get("description") or "")[:20000], posted_at=posted)
             job = pipeline.normalize(raw)
             jid, is_new = pipeline.upsert(db, job)
-            label = {"job_id": jid, "title": title, "company": company}
+            label = {"job_id": jid, "title": title, "company": company, **({"link_only": True} if link_only else {})}
             if not is_new:
                 out["already_known"].append(label)
                 continue

@@ -640,9 +640,17 @@
     "Kochi", "Coimbatore", "Mysuru", "Thiruvananthapuram", "Jaipur", "Chandigarh", "Indore", "Madurai", "Trichy",
     "Munich", "Berlin", "Stuttgart", "Frankfurt", "Hamburg", "Cologne", "Düsseldorf", "Nuremberg", "Würzburg",
   ];
+  // same names as backend/seekwise/sources/sites.py; Settings replaces this with the list from the server
+  let SITE_SUGGESTIONS = ["Company career pages", "LinkedIn", "Indeed", "Glassdoor", "Naukri", "foundit (Monster India)", "Instahyre", "Shine",
+    "Hirist", "Cutshort", "Internshala", "Wellfound (AngelList)", "StepStone", "XING", "Arbeitsagentur Jobbörse", "Monster", "Totaljobs"];
+  const SITE_HINT = `<span class="hint">Pick from the list or type any site (e.g. a website address) and press Enter. Company career pages are opened and checked; job boards are only searched, and you open their postings yourself.</span>`;
   const tagState = {};
+  function siteRules(chosen) {
+    if (!chosen.length) return "";
+    return `<ul class="site-rules">${chosen.map((c) => `<li><b>${esc(c.name)}</b><span class="chip ${c.rule === "open" ? "good" : ""}">${c.rule === "open" ? "Opened and checked" : "Link only, you open it"}</span></li>`).join("")}</ul>`;
+  }
   function tagField(id, label, values, kind, placeholder, hint = "", extra = []) {
-    tagState[id] = { values: [...(values || [])], list: [...new Set([...extra, ...(kind === "city" ? CITY_SUGGESTIONS : ROLE_SUGGESTIONS)])] };
+    tagState[id] = { values: [...(values || [])], list: [...new Set([...extra, ...(kind === "city" ? CITY_SUGGESTIONS : kind === "site" ? SITE_SUGGESTIONS : ROLE_SUGGESTIONS)])] };
     return `<div class="field"><label for="${id}">${label}</label>
       <div class="tags" data-tag="${id}">
         <span class="tag-list"></span>
@@ -815,6 +823,7 @@
     try { [A, Pr, S] = await Promise.all([api("GET", "/api/settings/ai"), api("GET", "/api/preferences"), api("GET", "/api/settings/sources")]); }
     catch (e) { if (my === routeSeq) v.innerHTML = empty("Couldn't load settings", esc(e.message)); return; }
     if (my !== routeSeq) return;
+    if (S?.job_sites?.catalog?.length) SITE_SUGGESTIONS = S.job_sites.catalog;
     let prov = A.provider;
     const list = (x) => (x || []).join(", ");
     v.innerHTML = `
@@ -865,10 +874,12 @@
           <p style="margin:8px 0 4px">${S.web_search.available
             ? `I search the web for your roles and cities through <b>${esc(providerName(S.web_search.provider))}</b>, prefer the company's own careers page, and open each posting to check it's real.`
             : `Web search needs Gemini, OpenAI or Claude. <a href="#/settings" id="toAi">Connect one under Your AI</a>; until then you can paste job links in the job feed.`}</p>
+          <div style="margin-top:12px">${tagField("sites", "Job sites to search", Pr.job_sites, "site", "Start typing, e.g. Step", SITE_HINT)}</div>
+          ${siteRules(S.job_sites?.chosen || [])}
           <div class="field" style="margin-top:12px"><label for="pw">Show jobs posted in the last</label>
             <select id="pw"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option></select></div>
           <button class="btn btn-primary" id="saveSrc">Save</button>
-          <div class="switch" style="margin-top:10px"><div><b>LinkedIn and Naukri</b><p>Never opened or logged into, because their terms ban bots. If the web search finds a posting there, you see its summary and open it yourself.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div>
+          <div class="switch" style="margin-top:10px"><div><b>Job boards (LinkedIn, Naukri, StepStone ...)</b><p>Searched, but never opened or logged into, because their terms ban bots. You see the posting's summary and link, and open it yourself.</p></div><span class="chip off-chip">${icon("lock", 13)}Link only</span></div>
         </section>
 
         <section class="card span-7" id="emailCard">
@@ -934,7 +945,7 @@
     $("#pw").value = String(Pr.posted_within_days || 30);
     $("#saveSrc").addEventListener("click", async () => {
       const d = $("#pw").value;
-      const r = await act(() => api("POST", "/api/preferences", { posted_within_days: d }), `Saved. I'll look at jobs from the last ${d === "1" ? "24 hours" : d + " days"}.`);
+      const r = await act(() => api("POST", "/api/preferences", { posted_within_days: d, job_sites: getTags("sites") }), `Saved. I'll look at jobs from the last ${d === "1" ? "24 hours" : d + " days"}.`);
       if (r) refresh();
     });
     $("#conn")?.addEventListener("click", async (e) => {
@@ -963,7 +974,7 @@
           <div id="pf">${providerFields(ui.provider)}</div></section>
         <section class="card span-5"><h2>Where to look</h2>
           ${["Web search|Finds current postings for your roles and cities through your AI, preferring company career pages.|1", "Job emails|Optional, read-only, job emails only.|0"].map((s) => { const [t, d, on] = s.split("|"); return `<div class="switch"><div><b>${t}</b><p>${d}</p></div><input type="checkbox" class="toggle" aria-label="${t}" ${on === "1" ? "checked" : ""}></div>`; }).join("")}
-          <div class="switch"><div><b>LinkedIn and Naukri</b><p>Not searched automatically: their terms ban bots, and your account could be restricted. Paste links instead.</p></div><span class="chip off-chip">${icon("lock", 13)}Off by design</span></div></section>
+          <div class="switch"><div><b>Job boards (LinkedIn, Naukri, StepStone ...)</b><p>Searched, but never opened or logged into: their terms ban bots. You see the summary and link, and open it yourself.</p></div><span class="chip off-chip">${icon("lock", 13)}Link only</span></div></section>
         <section class="card span-12"><h2>What Seekwise never does</h2><ul class="never" style="margin-top:10px">
           <li>Ask for or store your passwords for job sites, or keep login sessions for them.</li><li>Run bots on sites that forbid them.</li>
           <li>Press Submit on an application. You always do.</li><li>Add a skill or experience you haven't confirmed.</li>
@@ -991,6 +1002,7 @@
        ${setupState.profile ? `<p class="hint" style="color:var(--good-text)">Saved ${setupState.profile.facts} facts, including ${setupState.profile.skills.length} skills: ${esc(setupState.profile.skills.slice(0, 8).join(", "))}${setupState.profile.skills.length > 8 ? "..." : ""}</p>` : ""}`,
       `<h2>What are you looking for?</h2><p class="hint" style="margin:4px 0 14px">Rough answers are fine. I'll learn from what you actually apply to, and ask before changing anything.</p>
        ${tagField("r", "Roles", P_.roles, "role", "Start typing, e.g. test", roleHint ? `<span class="hint">From your resume I'd guess: ${esc(roleHint)}. They're at the top of the list.</span>` : `<span class="hint">Pick from the list or type your own and press Enter.</span>`, setupState.profile?.meta?.roles_guess || [])}
+       ${tagField("s", "Job sites to search", P_.job_sites || ["Company career pages"], "site", "Start typing, e.g. Naukri", SITE_HINT)}
        <div class="row2">${tagField("c", "Cities", P_.cities, "city", "Start typing, e.g. Ben")}<div class="field"><label for="e">Expected CTC (LPA)</label><input id="e" type="number" step="0.5" value="${P_.expected_ctc_lpa ?? ""}" placeholder="e.g. 14"></div>
        <div class="field"><label for="np2">Notice period (days)</label><input id="np2" type="number" value="${P_.notice_days ?? ""}" placeholder="60"></div><div class="field"><label for="yr">Years of experience</label><input id="yr" type="number" step="0.5" value="${P_.experience_years ?? ""}"></div></div>`,
       `<h2>Connect your AI</h2><p class="hint" style="margin:4px 0 14px">Use the AI you already have. A local model keeps everything on your computer. You can also stay in demo mode and connect one later.</p>
@@ -1064,7 +1076,7 @@
       } else if (s === 1) {
         const roles = getTags("r");
         if (!roles.length) { toast("Pick at least one role"); btn.disabled = false; return; }
-        const r = await act(() => api("POST", "/api/preferences", { roles, cities: getTags("c"), expected_ctc_lpa: $("#e").value, notice_days: $("#np2").value, experience_years: $("#yr").value }), " ");
+        const r = await act(() => api("POST", "/api/preferences", { roles, cities: getTags("c"), job_sites: getTags("s"), expected_ctc_lpa: $("#e").value, notice_days: $("#np2").value, experience_years: $("#yr").value }), " ");
         ok = !!r; if (r) setupState.prefs = r.preferences;
       } else if (s === 2) {
         const body = { provider: ui.provider };

@@ -162,3 +162,11 @@ def test_only_local_pages_can_change_things(client):
     assert client.get("/api/status", headers={"Host": "attacker.example"}).status_code == 403   # DNS rebinding
     assert client.get("/api/status", headers={"Host": "localhost:8000"}).status_code == 200
     assert client.post("/api/preferences", json={"roles": ["QA"]}, headers={"Origin": "http://localhost:8000"}).status_code == 200
+
+
+def test_job_sites_setting(client):
+    r = client.post("/api/preferences", json={"job_sites": ["StepStone", " stepstone ", "Company career pages", "", "x" * 200]})
+    assert r.json()["preferences"]["job_sites"] == ["StepStone", "Company career pages", "x" * 60]
+    s = client.get("/api/settings/sources").json()["job_sites"]
+    assert "StepStone" in s["catalog"] and {c["name"]: c["rule"] for c in s["chosen"]}["StepStone"] == "link"
+    assert client.post("/api/preferences", json={"job_sites": []}).json()["preferences"]["job_sites"] == ["Company career pages"]

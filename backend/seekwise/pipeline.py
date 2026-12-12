@@ -43,6 +43,15 @@ def update_prefs(db: Database, body: dict[str, Any]) -> dict[str, Any]:
     for k in ("roles", "cities", "blacklist", "company_types"):
         if isinstance(prefs.get(k), str):
             prefs[k] = [x.strip() for x in prefs[k].split(",") if x.strip()]
+    if "job_sites" in body:
+        raw = body["job_sites"] or []
+        raw = [x.strip() for x in raw.split(",")] if isinstance(raw, str) else raw
+        clean = []
+        for x in raw:
+            x = re.sub(r"\s+", " ", str(x)).strip()[:60]
+            if x and x.lower() not in {c.lower() for c in clean}:
+                clean.append(x)
+        prefs["job_sites"] = clean[:15] or list(DEFAULT_PREFERENCES["job_sites"])
     if "posted_within_days" in body and int(body["posted_within_days"] or 30) not in (1, 7, 30):
         raise ValueError("Choose 24 hours, 7 days or 30 days.")
     for k in ("expected_ctc_lpa", "notice_days", "experience_years", "goal_target", "min_score", "posted_within_days"):

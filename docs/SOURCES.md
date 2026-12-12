@@ -14,7 +14,9 @@ Then Python checks every result:
 
 1. Postings older than your window are dropped.
 2. Each link is opened once. A link that doesn't open is dropped, which catches made-up results. The page text becomes the job description used for scoring.
-3. Links to LinkedIn, Naukri, Indeed, Glassdoor, foundit and Instahyre are **never opened**. Those results keep the search summary, and you open them yourself.
+3. Links to job boards (LinkedIn, Naukri, Indeed, Glassdoor, foundit, Instahyre, StepStone, XING and the rest of `sources/sites.py`, plus any site you typed in yourself) are **never opened**. Those results keep the search summary, and you open them yourself.
+
+**Choosing sites.** Settings → Where to look → *Job sites to search*: pick from the list or type your own. The AI is asked to search those sites first; "Company career pages" also asks it to find the same job on the company's own site and prefer that link. To add a site to the list, add one line to `SITES` in `sources/sites.py` with its domain and rule (`open` only for sites whose terms allow it).
 4. Duplicates are removed, then the usual filter (city, experience, CTC, keywords) runs before any scoring.
 
 Each search is logged under AI usage as "Job search (web)".

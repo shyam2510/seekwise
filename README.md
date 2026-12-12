@@ -118,6 +118,7 @@ You don't pick models: when you save your key, Seekwise asks the provider which 
 | Source | How | Login needed |
 |---|---|---|
 | Web search | Seekwise asks your AI to search the web (Gemini uses Google Search; OpenAI and Claude use their own web search) for your roles and cities, posted in the last 24 hours, 7 days or 30 days (you choose, default 30). It prefers the company's own careers page and opens each link to check the posting is real and read the full description. | No |
+| Job sites you pick | In Settings (and setup) you pick where to search from a list, or type any site. **Company career pages** are opened and checked. **Job boards** (LinkedIn, Naukri, Indeed, StepStone, XING, Glassdoor ...) are searched, but Seekwise never opens or logs into them: you get the search summary and the link, and open it yourself. Any site you type yourself is treated as a job board. The list is in `backend/seekwise/sources/sites.py`. | No |
 | Links you paste | Any posting you choose. For LinkedIn and Naukri, paste the description text with the link. | No |
 | Job emails (optional) | Read-only. Updates the board when a company confirms an application or invites you to an interview. Your email address plus an app password. | App password, stored in the keychain |
 

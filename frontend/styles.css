@@ -353,3 +353,7 @@ mark.flag { background: var(--marigold-soft); color: inherit; border-bottom: 2px
 .checks li.ok .tick { background: #e8f7ea; color: var(--good-text); }
 .checks li.todo .tick { background: var(--marigold-soft); color: var(--marigold-deep); }
 #pickProfile { margin-top: 2px; }
+
+/* job sites */
+.site-rules { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.site-rules li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.9rem; }

@@ -41,3 +41,17 @@ def test_rule_score_explains_itself():
     r = rule_score({"title": "QA Automation Engineer", "description": "Selenium Java Jenkins"}, {"roles": ["QA automation"]}, ["Selenium", "Java"])
     assert 60 <= r["score"] <= 99
     assert any("Jenkins" in g for g in r["gaps"])
+
+
+def test_job_sites_rules():
+    from seekwise.sources import sites
+    prefs = {"job_sites": ["Company career pages", "StepStone", "remotejobs.example.com", "Some Board"]}
+    ch = {s["name"]: s for s in sites.chosen(prefs)}
+    assert ch["Company career pages"]["rule"] == "open" and ch["StepStone"]["rule"] == "link"
+    assert ch["remotejobs.example.com"]["domain"] == "remotejobs.example.com" and ch["Some Board"]["domain"] is None
+    assert sites.is_link_only("https://www.stepstone.de/stellenangebote--x", prefs)
+    assert sites.is_link_only("https://remotejobs.example.com/1", prefs)
+    assert sites.is_link_only("https://www.linkedin.com/jobs/view/1", {})          # boards stay link-only even if not picked
+    assert not sites.is_link_only("https://careers.bosch.com/job/1", prefs)
+    lines = sites.prompt_lines(prefs)
+    assert "StepStone (stepstone)" in lines and "company's own careers page" in lines

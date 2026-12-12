@@ -17,6 +17,8 @@ from typing import Any, Callable
 
 import httpx
 
+from . import sites
+
 USER_AGENT = "Seekwise/0.2 (personal job-search assistant; https://github.com/)"
 
 
@@ -90,8 +92,7 @@ Role: {role}
 Where: {where}
 Posted: only postings published in the last {days} (today is {today}).
 
-Prefer the company's own careers page or its official job-board link (Workday, Greenhouse, Lever, SuccessFactors, iCIMS and similar).
-Use job sites such as LinkedIn, Naukri or Indeed only when no company link exists.
+{sites}
 Only include real postings you found in the search results. Never guess a link.
 
 Answer with a JSON array only, up to {limit} items, each:
@@ -164,7 +165,7 @@ def web_jobs(c: httpx.Client, ai, prefs: dict[str, Any], log: Callable[[str], No
     seen: set[str] = set()
     broken = old = 0
     for role in roles:
-        prompt = SEARCH_PROMPT.format(role=role, where=where, days=days_txt, today=date.today().isoformat(), limit=15)
+        prompt = SEARCH_PROMPT.format(role=role, where=where, days=days_txt, today=date.today().isoformat(), limit=15, sites=sites.prompt_lines(prefs))
         try:
             text, _sources = ai.web_search_any("Job search (web)", prompt)
         except Exception as e:
@@ -195,7 +196,7 @@ def web_jobs(c: httpx.Client, ai, prefs: dict[str, Any], log: Callable[[str], No
                 continue
             desc = str(it.get("snippet") or "")
             final = url
-            if not any(h in url for h in BLOCKED_HOSTS):   # never open LinkedIn, Naukri and similar
+            if not sites.is_link_only(url, prefs):   # job boards are never opened: keep the search summary and the link
                 final, page = _page_text(c, url)
                 if final is None:
                     broken += 1
@@ -213,7 +214,7 @@ def web_jobs(c: httpx.Client, ai, prefs: dict[str, Any], log: Callable[[str], No
 
 # ---------------- a link (or text) the user pasted ----------------
 
-BLOCKED_HOSTS = ("linkedin.com", "naukri.com", "indeed.", "glassdoor.", "instahyre.com", "foundit.in")
+BLOCKED_HOSTS = sites.BOARD_HOSTS   # job boards whose terms forbid bots (see sites.py)
 
 
 def pasted(c: httpx.Client, url: str | None, text: str | None) -> tuple[RawJob | None, str]:
