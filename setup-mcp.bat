@@ -25,14 +25,7 @@ if not exist ".venv\mcp.ok" (
 echo.
 ".venv\Scripts\python.exe" run_mcp.py --check || goto checkfail
 
-echo.
-echo  Seekwise can add itself to Claude Desktop now. Your current Claude settings are backed up first.
-choice /c YN /m " Add Seekwise to Claude Desktop"
-if errorlevel 2 (
-  ".venv\Scripts\python.exe" mcp_setup.py
-) else (
-  ".venv\Scripts\python.exe" mcp_setup.py --install
-)
+".venv\Scripts\python.exe" mcp_setup.py
 pause
 exit /b 0
 

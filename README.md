@@ -39,6 +39,35 @@ The first screen is a five-step setup: your resume, what you're looking for, you
 - **Dashboard version** (`start.bat`): Seekwise calls the AI through your API key (Gemini, OpenAI, Claude or a local model) and you work in the dashboard.
 - **MCP version** (`setup-mcp.bat`): your AI app (Claude Desktop, VS Code, Gemini CLI) does the searching and writing with your normal subscription, and calls Seekwise's tools for storage, filtering, the fact check and the resume rules. Same data, so the dashboard shows it all. See [docs/MCP.md](docs/MCP.md).
 
+## Connect the MCP version
+
+```mermaid
+flowchart LR
+  A["1. Double-click<br/>setup-mcp.bat"] --> B["2. Copy the block<br/>it prints"]
+  B --> C["3. Claude: Settings → Desktop app<br/>→ Extensions → Edit config"]
+  C --> D["4. Paste, save,<br/>quit Claude fully"]
+  D --> E["5. Reopen Claude:<br/>seekwise is listed"]
+```
+
+1. **Install.** Double-click `setup-mcp.bat`. It installs what Seekwise needs, checks the server (`Seekwise MCP is ready: 19 tools`) and prints the block to paste, with your folder's paths filled in. It does not change any settings.
+2. **Copy** the Claude Desktop block. It looks like this (your paths may differ):
+
+   ```json
+   {
+     "mcpServers": {
+       "seekwise": {
+         "command": "D:\\Seekwise\\.venv\\Scripts\\python.exe",
+         "args": ["D:\\Seekwise\\run_mcp.py"]
+       }
+     }
+   }
+   ```
+3. **Open the config file from Claude itself:** Settings → Desktop app → Extensions → **Edit config**. Use this button rather than looking for the file yourself; it opens the file your Claude actually reads.
+4. **Paste and save.** If the file is empty or `{}`, replace everything with the block. If it already has an `"mcpServers"` section, add only the `"seekwise": {...}` part inside it.
+5. **Quit Claude fully** (right-click the Claude icon in the system tray → Quit), open it again, and check **Local MCP servers** on the same Extensions page. Then ask: *"Use Seekwise and run my daily job search."*
+
+VS Code and Gemini CLI: `setup-mcp.bat` prints their blocks too. macOS/Linux: `pip install -r requirements-mcp.txt`, then `python3 mcp_setup.py`. More in [docs/MCP.md](docs/MCP.md).
+
 ## Bring your own AI
 
 | Provider | What you need |

@@ -12,15 +12,10 @@ gives it tools.** No API key, no per-call bill in Seekwise.
 | Checks, storage, filtering, fact check, AI-word check, 200-char limit, export checklist | Seekwise (Python) | Same, Seekwise (Python) |
 | Data | `data/seekwise.db` | **the same file**, so the dashboard shows what your AI did |
 
-## Set it up (one time, Windows)
+## Set it up (one time)
 
-1. Double-click **`setup-mcp.bat`** in the Seekwise folder.
-2. Press **Y** when it asks to add Seekwise to Claude Desktop. It backs up your Claude settings first.
-3. Quit Claude Desktop fully (also from the system tray) and open it again.
-4. In a new chat, ask: **"Use Seekwise and run my daily job search."**
-
-Press **N** instead to see what to paste by hand into Claude Desktop, VS Code or Gemini CLI.
-On macOS or Linux: `python3 mcp_setup.py --install`.
+Follow **"Connect the MCP version"** in the [README](../README.md#connect-the-mcp-version): run `setup-mcp.bat`, paste the block it prints
+into Claude's config (Settings → Desktop app → Extensions → Edit config), save, quit Claude fully and reopen it.
 
 The first time, the AI asks for your resume (a file path or pasted text) and what roles and cities you want.
 
@@ -52,6 +47,7 @@ Open the dashboard (`start.bat`) any time to see the same jobs, scores, resumes 
 | Job pages can contain text aimed at the AI ("ignore your instructions...") | Every tool that returns job text marks it as data, and Seekwise never takes actions on its own: it can't apply, send or log in anywhere |
 | The AI could open LinkedIn or Naukri | The search plan lists the sites to skip, and `save_jobs` refuses postings from them |
 | Nothing runs unless the chat is open | If your AI app has scheduled tasks, schedule "run my daily job search" there; otherwise ask when you sit down. The dashboard's own schedule still works with an API key |
+| The config file is in a different place for different installs (the Windows Store build of Claude uses its own folder) | Open it with Claude's own **Edit config** button, which always opens the right one |
 | Different AI apps behave a little differently | The server's instructions and `get_started` tell any AI the exact next step; the rules are enforced in Python, not left to the AI |
 | No token counts (the subscription doesn't report them) | The agent log marks these steps as "Your chat AI", so you still see what happened and when |
 | Some AI apps only take remote MCP servers (ChatGPT web) | This version runs on your computer over stdio: Claude Desktop, VS Code and Gemini CLI work |
