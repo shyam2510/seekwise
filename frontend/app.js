@@ -14,9 +14,11 @@
   const demo = { driftHandled: false, dismissed: new Set(), saved: new Set(["j3"]), answered: null, emailOn: false };
   const ui = { jobFilter: "all", jobSort: "score", logFilter: "all", setupStep: 0, provider: "openai" };
 
+  const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? u : "#");
+
   // ---------- API ----------
   async function api(method, path, body, isForm) {
-    const opt = { method, headers: {} };
+    const opt = { method, headers: { "X-Seekwise": "1" } };
     if (body !== undefined) {
       if (isForm) opt.body = body;
       else { opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
@@ -305,7 +307,7 @@
       ${C.scoreBadge(j.score)}
       <div>
         <h3>${esc(j.title)}</h3>
-        <p class="co">${esc(j.company)}${kind}${j.url ? `, <a href="${esc(j.url)}" target="_blank" rel="noopener">open the posting</a>` : ""}</p>
+        <p class="co">${esc(j.company)}${kind}${j.url ? `, <a href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">open the posting</a>` : ""}</p>
         <div class="facts">
           <span class="chip">${place}</span><span class="chip">${esc(j.exp)}</span>
           <span class="chip ${j.ctc ? "good" : ""}">${esc(j.ctc || "CTC not listed")}</span>
@@ -391,7 +393,7 @@
             ${dlBtn}
             <button class="btn" id="retailor">${M.hasResume ? "Tailor again" : "Tailor my resume"}</button>
             <button class="btn" id="note">Draft a LinkedIn note</button>
-            ${M.job.applyUrl ? `<a class="btn" href="${esc(M.job.applyUrl)}" target="_blank" rel="noopener">Open the application form</a>` : ""}
+            ${M.job.applyUrl ? `<a class="btn" href="${esc(safeUrl(M.job.applyUrl))}" target="_blank" rel="noopener">Open the application form</a>` : ""}
             <button class="btn btn-ghost" id="submitted">I've submitted it</button>
           </div>
         </section>
@@ -491,7 +493,7 @@
       <div class="board">${Object.entries(D.applications).map(([col, items]) => `
         <section class="col" aria-label="${col}"><h2>${col}<span>${items.length}</span></h2>
           ${items.map((a) => `<div class="tile ${col === "Ready to submit" ? "hot" : ""}"><b>${esc(a.title)}</b>${esc(a.company)}<div class="m">${esc(a.meta)}</div>
-            ${col === "Ready to submit" ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${a.applyUrl ? `<a class="btn btn-marigold btn-sm" href="${esc(a.applyUrl)}" target="_blank" rel="noopener">Open the form</a>` : `<button class="btn btn-marigold btn-sm" data-open>Open the form</button>`}</div>` : ""}
+            ${col === "Ready to submit" ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${a.applyUrl ? `<a class="btn btn-marigold btn-sm" href="${esc(safeUrl(a.applyUrl))}" target="_blank" rel="noopener">Open the form</a>` : `<button class="btn btn-marigold btn-sm" data-open>Open the form</button>`}</div>` : ""}
             ${LIVE ? `<label class="hint move">Move to <select data-move="${a.jobId}">${STAGES.map(([k, l]) => `<option value="${k}" ${k === a.stage ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
           </div>`).join("") || `<p class="hint" style="padding:4px">Nothing here yet</p>`}
         </section>`).join("")}

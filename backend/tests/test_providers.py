@@ -2,11 +2,9 @@
 import json
 
 import httpx
-import pytest
 
-import conftest
 from conftest import RESUME, FakeOpenAI
-from seekwise import pipeline, profile, tailor, outreach
+from seekwise import profile, outreach
 from seekwise.ai import AIClient
 from seekwise.config import set_secret
 from seekwise.db import Database

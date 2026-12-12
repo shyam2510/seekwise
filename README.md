@@ -49,32 +49,56 @@ With the MCP version you still use the dashboard to see and act on everything. I
 
 ## Connect the MCP version
 
+Works with **Claude Desktop**, **VS Code (GitHub Copilot agent mode)** and **Gemini CLI**: any AI app that can start an MCP server on your computer.
+ChatGPT can't be used yet: it only connects to MCP servers on the internet, and Seekwise runs on your computer.
+
 ```mermaid
 flowchart LR
-  A["1. Double-click<br/>setup-mcp.bat"] --> B["2. Copy the block<br/>it prints"]
-  B --> C["3. Claude: Settings → Desktop app<br/>→ Extensions → Edit config"]
-  C --> D["4. Paste, save,<br/>quit Claude fully"]
-  D --> E["5. Reopen Claude:<br/>seekwise is listed"]
+  A["1. Double-click<br/>setup-mcp.bat"] --> B["2. Pick your AI app<br/>(1, 2 or 3)"]
+  B --> C["3. Close the app,<br/>open its config file"]
+  C --> D["4. Paste the block,<br/>save"]
+  D --> E["5. Open the app:<br/>seekwise is listed"]
 ```
 
-1. **Install.** Double-click `setup-mcp.bat`. It installs what Seekwise needs, checks the server (`Seekwise MCP is ready: 19 tools`) and prints the block to paste, with your folder's paths filled in. It does not change any settings.
-2. **Copy** the Claude Desktop block. It looks like this (your paths may differ):
+1. **Run the setup.** Double-click `setup-mcp.bat` (macOS/Linux: `pip install -r requirements-mcp.txt`, then `python3 mcp_setup.py`). It installs what Seekwise needs, checks the server (`Seekwise MCP is ready: 19 tools`), asks which AI app you use, and prints the block to paste with your folder's paths filled in. **It changes no settings.**
+2. **Pick your app** by typing 1, 2 or 3. You get only that app's block and steps.
+3. **Close the app and open its config file.** Edit config files only while the app is closed; Claude in particular rewrites its file while it runs and can undo your edit.
+4. **Paste the block and save.** If the file is empty, replace everything with the block. If it has other settings, keep them and add the Seekwise part next to them (see the example below).
+5. **Open the app again**, check that seekwise is listed, start a new chat and ask: *"Use Seekwise and run my daily job search."*
 
-   ```json
-   {
-     "mcpServers": {
-       "seekwise": {
-         "command": "D:\\Seekwise\\.venv\\Scripts\\python.exe",
-         "args": ["D:\\Seekwise\\run_mcp.py"]
-       }
-     }
-   }
-   ```
-3. **Quit Claude fully first** (right-click the Claude icon in the system tray → Quit). Claude rewrites this file while it runs, so an edit made while it is open can be lost. Then **open the config file:** in Claude it is Settings → Desktop app → Extensions → **Edit config**, so note the file it shows you, quit Claude, and open that file in Notepad. On the Microsoft Store build it is `%LOCALAPPDATA%\Packages\Claude_<letters>\LocalCache\Roaming\Claude\claude_desktop_config.json`.
-4. **Paste and save.** If the file is empty or `{}`, replace everything with the block. If it has other settings, put the `"mcpServers": {...},` part right after the first `{` (note the comma at the end). If it already has an `"mcpServers"` section, add only the `"seekwise": {...}` part inside it.
-5. **Open Claude again** and check **Local MCP servers** on the same Extensions page. Then ask: *"Use Seekwise and run my daily job search."*
+### Where the config file is
 
-VS Code and Gemini CLI: `setup-mcp.bat` prints their blocks too. macOS/Linux: `pip install -r requirements-mcp.txt`, then `python3 mcp_setup.py`. More in [docs/MCP.md](docs/MCP.md).
+| App | File | How to check it worked |
+|---|---|---|
+| Claude Desktop (Windows, Microsoft Store build) | `%LOCALAPPDATA%\Packages\Claude_<letters>\LocalCache\Roaming\Claude\claude_desktop_config.json` | Settings → Desktop app → Extensions → Local MCP servers |
+| Claude Desktop (Windows, other installs) | `%APPDATA%\Claude\claude_desktop_config.json` | same |
+| Claude Desktop (macOS) | `~/Library/Application Support/Claude/claude_desktop_config.json` | same |
+| VS Code | `.vscode/mcp.json` in your project (or *MCP: Open User Configuration*) | Copilot Chat → Agent mode → tools button |
+| Gemini CLI | `~/.gemini/settings.json` | run `gemini`, then `/mcp` |
+
+Not sure which Claude file? In Claude open **Settings → Desktop app → Extensions → Edit config**: it shows you the file. Note it, quit Claude, then edit it.
+
+### Example: adding Seekwise to a Claude file that already has settings
+
+Paste the `"mcpServers"` part right after the first `{` and keep the comma after its closing `}`:
+
+```json
+{
+  "mcpServers": {
+    "seekwise": {
+      "command": "D:\\Seekwise\\.venv\\Scripts\\python.exe",
+      "args": ["D:\\Seekwise\\run_mcp.py"]
+    }
+  },
+  "coworkUserFilesPath": "...the settings that were already there stay as they are..."
+}
+```
+
+If the file already has an `"mcpServers"` section, add only the `"seekwise": {...}` part inside it.
+
+### Usage limits
+
+The AI work (searching, reading postings, scoring, writing) counts against your AI app's plan. A daily search reads many pages, so a free plan may run out after a run or two; Seekwise's Python filter and the per-run limit keep it as small as possible. More in [docs/MCP.md](docs/MCP.md).
 
 ## Bring your own AI
 
@@ -107,6 +131,14 @@ Web search needs Gemini, OpenAI or Claude. With a local model or in demo mode, p
 - **Never adds a skill or experience you didn't confirm.** Every tailored line cites the facts it came from; lines that can't be traced are dropped. Gaps become questions to you.
 - **Email is optional and read-only**: the inbox is opened read-only, only job-related emails are looked at, nothing else is stored, and disconnecting deletes the access.
 - **Your data stays on your machine** in `data/seekwise.db`. The only thing that leaves it is what is sent to the AI provider you pick. With a local model, nothing leaves at all. Export or delete everything from Settings.
+
+## How Seekwise protects you
+
+- **API keys and the email code** go into your system's keychain (Windows Credential Manager, macOS Keychain). Only if there is no keychain are they kept in `data/secrets.json`, readable only by your user. They are never written to the database, the logs or git (`data/` is in `.gitignore`).
+- **The dashboard only answers on this computer.** It listens on `127.0.0.1`, refuses requests that don't name localhost (this blocks DNS-rebinding tricks), and refuses any change that doesn't come from its own page (another website open in your browser can't post to it).
+- **Job links can't reach your own network.** Before Seekwise opens a posting, and on every redirect, it refuses links to localhost, your router or other private addresses, and anything that isn't `http(s)`. Only web links ever become buttons.
+- **Text from job pages is treated as data.** The AI is told to ignore instructions inside postings, and Seekwise itself never acts on them: it can't apply, send, sign in or delete anything.
+- **The MCP version only reads a resume from an ordinary folder.** It refuses hidden folders (`.ssh`, `.aws` ...) and app data, so a tricked AI can't make it read your private files.
 
 ## How it works
 
@@ -158,7 +190,7 @@ pip install -r requirements-dev.txt
 python -m pytest backend/tests -q
 ```
 
-The tests cover the Python filter, de-duplication across sources, token logging and cost, the daily budget, JSON retry, all provider request shapes, the hallucination guard in tailoring, drift detection, the 200-character limit, the email classifier, and a full run through the API.
+The tests cover the Python filter, de-duplication across sources, token logging and cost, the daily budget, JSON retry, all provider request shapes, the hallucination guard in tailoring, drift detection, the 200-character limit, the email classifier, a full run through the API, the MCP tools over a real MCP connection, and the security guards (localhost-only, cross-site requests, private-network links, hidden folders).
 
 ## Status and roadmap
 

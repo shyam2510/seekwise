@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from datetime import date, datetime
@@ -16,10 +15,18 @@ from fastapi.staticfiles import StaticFiles
 
 from . import dashboard, drift, emailwatch, outreach, pipeline, profile, resume_rules, tailor
 from .ai import AIClient, AIError
-from .config import DB_PATH, DEFAULT_AI, DEFAULT_PREFERENCES, FRONTEND_DIR, PROVIDER_DEFAULTS, get_secret, set_secret
+from .config import DB_PATH, DEFAULT_AI, FRONTEND_DIR, PROVIDER_DEFAULTS, get_secret, set_secret
 from .db import Database, now_iso
 
 STAGES = ["saved", "ready", "applied", "interview", "offer", "closed"]
+
+
+def _hostname(hostport: str | None) -> str:
+    """'localhost:8000' -> 'localhost', '[::1]:8000' -> '[::1]'."""
+    h = (hostport or "").strip().lower()
+    if h.startswith("["):
+        return h.split("]")[0] + "]"
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
 
 
 def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transport=None, http_transport=None) -> FastAPI:
@@ -28,11 +35,29 @@ def create_app(db_path: Path | str = DB_PATH, scheduler: bool = True, ai_transpo
     app = FastAPI(title="Seekwise", version="0.2.0", docs_url="/api/docs")
     app.state.db, app.state.ai = db, ai
 
+    local_hosts = {"localhost", "127.0.0.1", "[::1]", "testserver"}
+
+    @app.middleware("http")
+    async def _local_only(request: Request, call_next):
+        # 1) DNS rebinding: a web page can point its own domain at 127.0.0.1; refuse any Host that isn't this computer.
+        if _hostname(request.headers.get("host")) not in local_hosts:
+            return JSONResponse({"ok": False, "message": "Seekwise only answers on this computer (localhost)."}, status_code=403)
+        # 2) CSRF: another site open in the browser could send POSTs here. Changes need Seekwise's own header,
+        #    which a cross-site page cannot add without a CORS preflight (and Seekwise allows none).
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if request.headers.get("x-seekwise") != "1" or (origin and _hostname(origin.split("//")[-1]) not in local_hosts):
+                return JSONResponse({"ok": False, "message": "Request refused: it did not come from the Seekwise dashboard."}, status_code=403)
+        return await call_next(request)
+
     @app.middleware("http")
     async def _no_stale_pages(request: Request, call_next):
         # the dashboard changes when Seekwise is updated; never let the browser show an old copy
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     @app.exception_handler(ValueError)

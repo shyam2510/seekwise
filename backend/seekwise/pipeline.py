@@ -12,12 +12,11 @@ from . import drift, profile, sources
 from .ai import AIClient, AIError, BudgetExceeded, NotConfigured
 from .ai.prompts import SCORE_PROMPT, SCORE_SYSTEM
 from .config import DEFAULT_PREFERENCES, DEFAULT_SOURCES
-from .db import Database, now_iso, today
+from .db import Database, now_iso
 from .matching import categorize, fingerprint, parse_ctc_lpa, parse_experience, parse_mode, prefilter, rule_score
 
 MAX_SCORES_PER_RUN = 40
 EXPIRE_UNSEEN_DAYS = 7
-EXPIRE_POSTED_DAYS = 45
 
 _run_lock = threading.Lock()
 status: dict[str, Any] = {"running": False, "phase": "", "started_at": None}
@@ -104,8 +103,14 @@ def normalize(raw: sources.RawJob) -> dict[str, Any]:
         "source": raw.source, "source_id": raw.source_id, "title": raw.title.strip(), "company": raw.company.strip(),
         "city": city, "mode": mode, "exp_min": lo, "exp_max": hi, "ctc_min_lpa": cmin, "ctc_max_lpa": cmax,
         "notice": _notice(text), "company_kind": raw.company_kind, "category": categorize(raw.title, raw.description),
-        "url": raw.url, "apply_url": raw.apply_url or raw.url, "description": raw.description[:20000], "posted_at": raw.posted_at,
+        "url": web_link(raw.url), "apply_url": web_link(raw.apply_url) or web_link(raw.url), "description": raw.description[:20000], "posted_at": raw.posted_at,
     }
+
+
+def web_link(url: str | None) -> str | None:
+    """Keep only http(s) links: a 'javascript:' or 'file:' link from a web page must never become a button."""
+    u = (url or "").strip()
+    return u[:2000] if u.lower().startswith(("http://", "https://")) else None
 
 
 def _notice(text: str) -> str | None:
@@ -158,7 +163,7 @@ def run(db: Database, ai: AIClient, trigger: str = "manual", transport: httpx.Ba
     summary: dict[str, Any] = {"ok": True, "found": 0, "new": 0, "duplicates": 0, "filtered": 0, "scored": 0, "cached": 0, "strong": 0, "expired": 0}
     try:
         status.update(running=True, phase="Searching", started_at=now_iso())
-        prefs, srcs = prefs_of(db), sources_of(db)
+        prefs = prefs_of(db)
         skills = profile.skills(db)
         if not skills:
             summary.update(ok=False, message="Add your resume first (First-time setup), so I know what to look for.")

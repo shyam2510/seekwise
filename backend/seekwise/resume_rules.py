@@ -10,10 +10,8 @@ Nothing here rewrites the resume on its own. The user decides every swap.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any
 
-RULES_FILE = Path(__file__).parent / "skills" / "resume_rules.md"
 
 # word (all forms listed) -> plain replacement ("" means: just cut it)
 AI_WORDS: dict[str, str] = {

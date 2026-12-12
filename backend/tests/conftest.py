@@ -94,4 +94,4 @@ def client(tmp_data):
     from fastapi.testclient import TestClient
     from seekwise.main import create_app
     app = create_app(tmp_data / "t.db", scheduler=False, http_transport=httpx.MockTransport(fake_sources), ai_transport=httpx.MockTransport(fake_gemini))
-    return TestClient(app)
+    return TestClient(app, headers={"X-Seekwise": "1"})

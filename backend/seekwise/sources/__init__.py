@@ -11,9 +11,9 @@ from __future__ import annotations
 import hashlib
 import html
 import re
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Iterable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any, Callable
 
 import httpx
 
@@ -35,7 +35,6 @@ class RawJob:
     ctc_min_lpa: float | None = None
     ctc_max_lpa: float | None = None
     company_kind: str | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
 
 
 def strip_html(s: str | None) -> str:
@@ -48,15 +47,37 @@ def strip_html(s: str | None) -> str:
     return re.sub(r"\n\s*\n+", "\n", s).strip()
 
 
-def iso_from_ms(ms: Any) -> str | None:
+
+class UnsafeURL(httpx.HTTPError):
+    pass
+
+
+def check_public_url(url: str) -> None:
+    """Job links come from the web. Refuse anything that points into the user's own network
+    (router pages, localhost services, cloud metadata) and anything that isn't http(s)."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise UnsafeURL(f"Not a web link: {url[:80]}")
+    host = parts.hostname
     try:
-        return datetime.fromtimestamp(int(ms) / 1000, tz=timezone.utc).date().isoformat()
-    except Exception:
-        return None
+        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        return                                  # unknown name: the request itself will fail
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not ip.is_global:
+            raise UnsafeURL(f"Refused a link into a private network: {host}")
 
 
 def http_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
-    return httpx.Client(timeout=httpx.Timeout(25.0, connect=10.0), headers={"User-Agent": USER_AGENT}, follow_redirects=True, transport=transport)
+    """Client for opening job pages. Every request and every redirect hop is checked with check_public_url."""
+    hooks = {"request": [lambda req: check_public_url(str(req.url))]} if transport is None else {}
+    return httpx.Client(timeout=httpx.Timeout(25.0, connect=10.0), headers={"User-Agent": USER_AGENT}, follow_redirects=True,
+                        max_redirects=5, transport=transport, event_hooks=hooks)
 
 
 # ---------------- web search through the user's AI ----------------

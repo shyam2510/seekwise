@@ -92,7 +92,7 @@ def test_drift_suggestion_and_answer(client):
         client.post(f"/api/jobs/{jid}/stage", json={"stage": "applied"})
     d = client.get("/api/dashboard").json()["drift"]
     assert d and d["id"] and "automation" in d["message"].lower()
-    msg = client.post(f"/api/suggestions/{d['id']}", json={"action": "both"}).json()["message"]
+    assert client.post(f"/api/suggestions/{d['id']}", json={"action": "both"}).json()["message"]
     assert "Test automation" in client.get("/api/preferences").json()["roles"][-1]
     assert client.get("/api/dashboard").json()["drift"]["id"] is None
 
@@ -152,3 +152,13 @@ def test_quota_error_is_explained_and_other_models_are_tried(client):
     assert "free tier" in log and "FreeTier" in log
     assert seen == ["gemini-test-flash", "gemini-other-flash"]          # tried the other model, then stopped for all roles
     assert client.app.state.ai.cfg["model_fast"] == "gemini-test-flash"   # settings unchanged when nothing worked
+
+
+def test_only_local_pages_can_change_things(client):
+    from fastapi.testclient import TestClient
+    bare = TestClient(client.app)                      # no X-Seekwise header, like a form on another website
+    assert bare.post("/api/preferences", json={"roles": ["x"]}).status_code == 403
+    assert client.post("/api/preferences", json={"roles": ["QA"]}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/status", headers={"Host": "attacker.example"}).status_code == 403   # DNS rebinding
+    assert client.get("/api/status", headers={"Host": "localhost:8000"}).status_code == 200
+    assert client.post("/api/preferences", json={"roles": ["QA"]}, headers={"Origin": "http://localhost:8000"}).status_code == 200

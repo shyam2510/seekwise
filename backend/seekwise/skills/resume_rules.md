@@ -34,7 +34,7 @@ So:
 ## 4. How a bullet is written
 
 Formula (Laszlo Bock, "XYZ"): **did X, measured by Y, by doing Z.**
-- Good: "Cut test analysis time from 30–50 s to 10–15 s per test case by moving the analyzer to GitHub Copilot CLI."
+- Good: "Cut the nightly regression run from 6 hours to 2 by running the suites in parallel."
 - Weak: "Responsible for improving test analysis efficiency."
 - Start with a plain past-tense verb: built, wrote, cut, automated, fixed, moved, led, tested, set up, trained.
 - One idea per bullet. 3–6 bullets per role.
@@ -103,9 +103,9 @@ Rule: drop the adjective, show the proof. "Team player" → "Worked with 3 test 
 ### India — service companies (TCS, Infosys, Wipro, HCL, LTTS, Tata Elxsi, KPIT …)
 
 - 1–2 pages. No photo.
-- Lead with: tools, domain (automotive, BMW), certifications, clients/projects.
+- Lead with: tools, domain (e.g. automotive, banking), certifications, clients/projects.
 - Keywords matter most — recruiters search Naukri and the ATS by tool name. List every true tool the job ad names.
-- Show: delivery, number of test cases, client-facing work, onsite experience (Munich).
+- Show: delivery, number of test cases, client-facing work, onsite experience abroad.
 - Notice period and current location are often asked — keep them ready, not on the resume unless asked.
 
 ### India — product companies (Bosch, Continental, Mercedes-Benz R&D, startups …)
@@ -114,7 +114,7 @@ Rule: drop the adjective, show the proof. "Team player" → "Worked with 3 test 
 - Lead with: impact and ownership. What you built, what changed because of it.
 - Numbers: time saved, defects found earlier, coverage gained, cost or minutes cut.
 - Show growth in scope: tester → automation → built a tool.
-- A Projects section with a GitHub link (e.g. Seekwise, the analyzer) carries weight.
+- A Projects section with a GitHub link carries weight.
 - Less tool listing, more "why it mattered".
 
 ## 7. Checklist before export [check]

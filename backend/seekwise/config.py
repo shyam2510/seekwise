@@ -96,6 +96,10 @@ def set_secret(name: str, value: str | None) -> str:
         data.pop(name, None)
     _FALLBACK.parent.mkdir(parents=True, exist_ok=True)
     _FALLBACK.write_text(json.dumps(data), encoding="utf-8")
+    try:
+        os.chmod(_FALLBACK, 0o600)   # only this user can read it (no effect on Windows, where the user folder is already private)
+    except OSError:
+        pass
     return "file"
 
 

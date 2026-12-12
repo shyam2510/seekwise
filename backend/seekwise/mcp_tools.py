@@ -79,7 +79,12 @@ class Tools:
 
     # ------------------------------------------------------------------ profile
     def read_resume_file(self, path: str) -> dict[str, Any]:
-        p = Path(path).expanduser()
+        p = Path(path).expanduser().resolve()
+        # Only an ordinary document the user points at: never hidden folders (.ssh, .aws ...) or app data,
+        # even if a web page tricks the AI into asking for one.
+        hidden = [part for part in p.parts[1:] if part.startswith(".") or part.lower() in ("appdata", "library", "etc", "proc", "sys")]
+        if hidden:
+            raise ValueError("Seekwise only reads a resume from an ordinary folder (Documents, Downloads, Desktop ...).")
         if not p.is_file():
             raise ValueError(f"No file at {p}. Ask the user for the full path, or ask them to paste the text.")
         if p.suffix.lower() not in (".pdf", ".docx", ".txt", ".md"):
