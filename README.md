@@ -36,6 +36,14 @@ The first screen is a five-step setup: your resume, what you're looking for, you
 
 ## Two ways to run it
 
+| File | What it does | How often |
+|---|---|---|
+| `start.bat` (`start.sh` on macOS/Linux) | Opens the dashboard: tracker board, charts, resume studio, settings. In the dashboard version it also runs the agent with your API key. | Whenever you want to look or act |
+| `setup-mcp.bat` | One-time setup for the MCP version: installs, checks the server, prints the block to paste into your AI app. Changes no settings. | Once |
+
+With the MCP version you still use the dashboard to see and act on everything. It doesn't need to stay open: your AI app starts the Seekwise server by itself when it needs it, and both use the same data.
+
+
 - **Dashboard version** (`start.bat`): Seekwise calls the AI through your API key (Gemini, OpenAI, Claude or a local model) and you work in the dashboard.
 - **MCP version** (`setup-mcp.bat`): your AI app (Claude Desktop, VS Code, Gemini CLI) does the searching and writing with your normal subscription, and calls Seekwise's tools for storage, filtering, the fact check and the resume rules. Same data, so the dashboard shows it all. See [docs/MCP.md](docs/MCP.md).
 
