@@ -113,7 +113,7 @@
     $("#pageTitle").textContent = r.title;
     $("#pageSub").textContent = r.sub();
     document.title = `${r.title}, Seekwise`;
-    $("#modeTag").textContent = LIVE ? `AI: ${providerName(D.provider)}` : "Demo data, nothing is real";
+    $("#modeTag").textContent = LIVE ? (isMcp() ? "AI: your AI app (MCP)" : `AI: ${providerName(D.provider)}`) : "Demo data, nothing is real";
     C.hideTip();
     currentRender = r.render;
     r.render($("#view"));
@@ -571,13 +571,28 @@
               <div class="field"><label for="ft">In your own words</label><textarea id="ft" style="min-height:80px" placeholder="e.g. Set up nightly Jenkins jobs for our regression suite"></textarea></div>
               <button class="btn btn-primary">Add to my profile</button>
             </form></div>
-          <div class="card"><h2>New resume?</h2><p class="hint" style="margin:4px 0 10px">Uploading again replaces the facts taken from your old resume. Your answers stay.</p><a class="btn" href="#/setup">Upload a new resume</a></div>
+          <div class="card"><h2>New resume?</h2><p class="hint" style="margin:4px 0 10px">Replaces the facts taken from your old resume. Your answers, preferences, AI and schedule stay as they are.</p>
+            <label class="drop" id="ndrop" style="padding:14px">${icon("resume", 22)}<p style="margin-top:4px"><b>Drop it here</b> or <span style="color:var(--primary);text-decoration:underline;cursor:pointer">browse</span></p><p class="hint" id="nfname">PDF, Word or text</p><input type="file" id="nfile" accept=".pdf,.docx,.txt,.md" hidden></label>
+            <button class="btn" id="nupload" style="margin-top:10px">Update my profile</button></div>
         </section>
       </div>`;
     $$("[data-del]", v).forEach((b) => b.addEventListener("click", async () => {
       const r = await act(() => api("DELETE", `/api/profile/facts/${b.dataset.del}`), "Removed. Scores will refresh on the next run.");
       if (r) profilePage(v);
     }));
+    const nfile = $("#nfile"), ndrop = $("#ndrop");
+    nfile.addEventListener("change", () => { $("#nfname").textContent = nfile.files[0] ? `Selected: ${nfile.files[0].name}` : "PDF, Word or text"; });
+    ndrop.addEventListener("dragover", (e) => { e.preventDefault(); ndrop.style.borderColor = "var(--primary)"; });
+    ndrop.addEventListener("dragleave", () => { ndrop.style.borderColor = ""; });
+    ndrop.addEventListener("drop", (e) => { e.preventDefault(); ndrop.style.borderColor = ""; if (e.dataTransfer.files[0]) { nfile.files = e.dataTransfer.files; $("#nfname").textContent = `Selected: ${nfile.files[0].name}`; } });
+    $("#nupload").addEventListener("click", async (e) => {
+      if (!nfile.files[0]) { toast("Pick your new resume first"); return; }
+      const fd = new FormData(); fd.append("file", nfile.files[0]);
+      e.target.disabled = true; e.target.textContent = "Reading your resume...";
+      const r = await act(() => api("POST", "/api/profile/resume", fd, true), " ");
+      e.target.disabled = false; e.target.textContent = "Update my profile";
+      if (r) { toast(`Updated: ${r.facts} facts from your new resume`); refresh(); profilePage(v); }
+    });
     $("#addFact").addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = $("#ft").value.trim();
@@ -645,6 +660,16 @@
     "Hirist", "Cutshort", "Internshala", "Wellfound (AngelList)", "StepStone", "XING", "Arbeitsagentur Jobbörse", "Monster", "Totaljobs"];
   const SITE_HINT = `<span class="hint">Pick from the list or type any site (e.g. a website address) and press Enter. Company career pages are opened and checked; job boards are only searched, and you open their postings yourself.</span>`;
   const tagState = {};
+  const MCP_ASK = "Use Seekwise and run my daily job search.";
+  const isMcp = () => (D.today && D.today.aiMode) === "mcp";
+  const mcpHowTo = `<div class="promise"><b>How the AI-app version works</b><ul>
+      <li>Run <code>setup-mcp.bat</code> in the Seekwise folder once, and paste the block it shows into your AI app (README: "Connect the MCP version").</li>
+      <li>Then ask your AI app: <b>"${MCP_ASK}"</b> It searches with your own plan; Seekwise checks and saves everything here.</li>
+      <li>No API key is needed in Seekwise.</li></ul></div>`;
+  const mcpSchedule = `<div class="promise"><b>Running it every day</b><ul>
+      <li>Seekwise can't start your AI app, so the daily run is started from the AI app, not from here.</li>
+      <li>If your AI app has scheduled tasks (Claude Desktop does), schedule this prompt there: <b>"${MCP_ASK}"</b></li>
+      <li>Otherwise, just ask it when you sit down. Everything it finds shows up on this dashboard.</li></ul></div>`;
   function siteRules(chosen) {
     if (!chosen.length) return "";
     return `<ul class="site-rules">${chosen.map((c) => `<li><b>${esc(c.name)}</b><span class="chip ${c.rule === "open" ? "good" : ""}">${c.rule === "open" ? "Opened and checked" : "Link only, you open it"}</span></li>`).join("")}</ul>`;
@@ -829,7 +854,10 @@
     v.innerHTML = `
       <div class="grid g-12">
         <section class="card span-7">
-          <h2>Your AI</h2><p class="hint" style="margin:4px 0 12px">Pick any provider. You can change it at any time.</p>
+          <h2>Your AI</h2>
+          <div class="field" style="margin:8px 0 12px"><label for="aimode">How you use AI</label>
+            <select id="aimode"><option value="api" ${Pr.ai_mode !== "mcp" ? "selected" : ""}>Seekwise calls the AI (API key or local model)</option><option value="mcp" ${Pr.ai_mode === "mcp" ? "selected" : ""}>Through my AI app (MCP: Claude Desktop, VS Code, Gemini CLI)</option></select></div>
+          ${Pr.ai_mode === "mcp" ? mcpHowTo + `<p class="hint" style="margin:10px 0">The provider below is only used if you switch back.</p>` : `<p class="hint" style="margin:4px 0 12px">Pick any provider. You can change it at any time.</p>`}
           <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${prov === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div>
           <div id="pf">${providerFields(prov, A)}</div>
           <details style="margin-bottom:12px"><summary class="hint" style="cursor:pointer">Cost estimate (optional)</summary>
@@ -851,7 +879,7 @@
             <div class="field"><label for="b">Daily token budget</label><input id="b" type="number" step="5000" min="0" value="${A.daily_token_budget}"></div>
             <div class="field"><label for="ms">Strong match from score</label><input id="ms" type="number" min="40" max="95" value="${Pr.min_score}"></div>
           </div>
-          <div id="schedSettings">${scheduleBlock(Pr)}</div>
+          ${Pr.ai_mode === "mcp" ? mcpSchedule : `<div id="schedSettings">${scheduleBlock(Pr)}</div>`}
           <button class="btn btn-primary" id="saveGoal">Save</button>
         </section>
 
@@ -911,6 +939,11 @@
     bindSchedule($("#schedSettings"));
     if ($("#mailSettings")) bindEmail($("#mailSettings"));
     $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { prov = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(prov, A); }));
+    $("#aimode").addEventListener("change", async (e) => {
+      const r = await act(() => api("POST", "/api/preferences", { ai_mode: e.target.value }),
+        e.target.value === "mcp" ? "Switched to your AI app. Seekwise's own schedule is paused." : "Switched to Seekwise calling the AI.");
+      if (r) { await refresh(); route(); }
+    });
     $("#saveAi").addEventListener("click", async () => {
       const body = { provider: prov, price_in_per_mtok_usd: +$("#pin").value || 0, price_out_per_mtok_usd: +$("#pout").value || 0 };
       if ($("#m1")) { body.model_fast = $("#m1").value.trim(); body.model_write = $("#m2").value.trim(); }
@@ -985,11 +1018,12 @@
 
   // ---------- first-time setup ----------
   const steps = ["About you", "What you want", "Your AI", "Email (optional)", "Daily plan"];
-  const setupState = { profile: null, prefs: null, ai: null, goal: "pick" };
+  const setupState = { profile: null, prefs: null, ai: null, goal: "pick", mode: null };
   async function setup(v) {
     const s = ui.setupStep;
     const my = routeSeq;
     if (LIVE && (s === 1 || s === 4) && !setupState.prefs) { try { setupState.prefs = await api("GET", "/api/preferences"); } catch { setupState.prefs = {}; } }
+    if (setupState.mode === null) setupState.mode = (D.today && D.today.aiMode) || "api";
     if (LIVE && s === 2 && !setupState.ai) { try { setupState.ai = await api("GET", "/api/settings/ai"); ui.provider = setupState.ai.provider === "demo" ? "openai" : setupState.ai.provider; } catch { setupState.ai = {}; } }
     if (my !== routeSeq) return;
     const P_ = setupState.prefs || {};
@@ -1005,8 +1039,12 @@
        ${tagField("s", "Job sites to search", P_.job_sites || ["Company career pages"], "site", "Start typing, e.g. Naukri", SITE_HINT)}
        <div class="row2">${tagField("c", "Cities", P_.cities, "city", "Start typing, e.g. Ben")}<div class="field"><label for="e">Expected CTC (LPA)</label><input id="e" type="number" step="0.5" value="${P_.expected_ctc_lpa ?? ""}" placeholder="e.g. 14"></div>
        <div class="field"><label for="np2">Notice period (days)</label><input id="np2" type="number" value="${P_.notice_days ?? ""}" placeholder="60"></div><div class="field"><label for="yr">Years of experience</label><input id="yr" type="number" step="0.5" value="${P_.experience_years ?? ""}"></div></div>`,
-      `<h2>Connect your AI</h2><p class="hint" style="margin:4px 0 14px">Use the AI you already have. A local model keeps everything on your computer. You can also stay in demo mode and connect one later.</p>
-       <div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${ui.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><div id="pf">${providerFields(ui.provider, setupState.ai || {})}</div>`,
+      `<h2>How will you use AI?</h2><p class="hint" style="margin:4px 0 14px">Pick one. You can switch later in Settings.</p>
+       <div class="providers" role="group" aria-label="How you use AI">
+         <button class="provider" aria-pressed="${setupState.mode === "mcp"}" data-mode="mcp"><b>Through my AI app</b><span>Claude Desktop, VS Code or Gemini CLI. No API key.</span></button>
+         <button class="provider" aria-pressed="${setupState.mode !== "mcp"}" data-mode="api"><b>With an API key or local model</b><span>Seekwise calls the AI itself, and can run on a schedule.</span></button>
+       </div>
+       <div id="modeBody">${setupState.mode === "mcp" ? mcpHowTo : `<div class="providers" role="group" aria-label="AI provider">${providers.map((p) => `<button class="provider" aria-pressed="${ui.provider === p.id}" data-p="${p.id}"><b>${p.name}</b><span>${p.note}</span></button>`).join("")}</div><div id="pf">${providerFields(ui.provider, setupState.ai || {})}</div>`}</div>`,
       `<h2>Let me read your job emails? (optional)</h2><p class="hint" style="margin:4px 0 4px">You can skip this. Everything else works without it.</p>
        <div class="benefits">
          <div class="benefit"><b>Applications confirmed</b>When a company says "we received your application", the board updates itself.</div>
@@ -1022,14 +1060,14 @@
          <button class="provider" aria-pressed="${setupState.goal === "apply"}" data-g="apply"><b>Help me apply to 10</b><span>Resumes ready to submit</span></button>
          <button class="provider" aria-pressed="${setupState.goal === "exceptional"}" data-g="exceptional"><b>Only the best</b><span>Matches of 85 and above</span></button>
        </div>
-       <div id="schedSetup" style="margin:6px 0 14px">${scheduleBlock(P_)}</div>
-       <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for job-site passwords.</li><li>Every AI call and its cost is shown in AI usage.</li><li>I find jobs by searching the web through your AI (Gemini, OpenAI or Claude). In demo mode, paste job links instead.</li></ul></div>`,
+       ${setupState.mode === "mcp" ? `<div style="margin:6px 0 14px">${mcpSchedule}</div>` : `<div id="schedSetup" style="margin:6px 0 14px">${scheduleBlock(P_)}</div>`}
+       <div class="promise" style="border-color:var(--marigold);background:var(--marigold-soft)"><b>Before you start</b><ul><li>I prepare applications; you press Submit.</li><li>I never search LinkedIn or Naukri myself, and never ask for job-site passwords.</li><li>Every AI call and its cost is shown in AI usage.</li><li>${setupState.mode === "mcp" ? "Your AI app searches the web; I check and save what it finds." : "I find jobs by searching the web through your AI (Gemini, OpenAI or Claude). In demo mode, paste job links instead."}</li></ul></div>`,
     ][s];
     v.innerHTML = `<div class="setup">
       ${!LIVE ? `<div style="margin-bottom:14px">${note("Demo walk-through", "Nothing is saved here. Run Seekwise on your computer to set it up for real.")}</div>` : ""}
       <ol class="steps">${steps.map((t, i) => `<li ${i === s ? 'aria-current="step"' : ""} class="${i < s ? "done" : ""}"><span>${i < s ? "✓" : i + 1}</span>${t}</li>`).join("")}</ol>
       <section class="card">${body}
-        <div class="nav-steps"><button class="btn" id="back" ${s === 0 ? "disabled" : ""}>Back</button><button class="btn btn-primary" id="next" ${s === 3 ? "hidden" : ""}>${s === steps.length - 1 ? "Start my search" : "Continue"}</button></div>
+        <div class="nav-steps"><button class="btn" id="back" ${s === 0 ? "disabled" : ""}>Back</button><button class="btn btn-primary" id="next" ${s === 3 ? "hidden" : ""}>${s === steps.length - 1 ? (setupState.mode === "mcp" ? "Finish setup" : "Start my search") : "Continue"}</button></div>
       </section></div>`;
 
     mountTags(v);
@@ -1045,6 +1083,7 @@
       drop.addEventListener("drop", (e) => { e.preventDefault(); drop.style.borderColor = ""; if (e.dataTransfer.files[0]) { file.files = e.dataTransfer.files; $("#fname").textContent = `Selected: ${file.files[0].name}`; } });
     }
     $$("[data-p]", v).forEach((b) => b.addEventListener("click", () => { ui.provider = b.dataset.p; $$("[data-p]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); $("#pf").innerHTML = providerFields(ui.provider, setupState.ai || {}); }));
+    $$("[data-mode]", v).forEach((b) => b.addEventListener("click", () => { setupState.mode = b.dataset.mode; setup(v); }));
     $$("[data-g]", v).forEach((b) => b.addEventListener("click", () => { setupState.goal = b.dataset.g; $$("[data-g]", v).forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
     $$("[data-email]", v).forEach((b) => b.addEventListener("click", async () => {
       if (b.dataset.email === "no") { toast("Skipped. You can connect it later in Settings."); go(4); return; }
@@ -1078,7 +1117,11 @@
         if (!roles.length) { toast("Pick at least one role"); btn.disabled = false; return; }
         const r = await act(() => api("POST", "/api/preferences", { roles, cities: getTags("c"), job_sites: getTags("s"), expected_ctc_lpa: $("#e").value, notice_days: $("#np2").value, experience_years: $("#yr").value }), " ");
         ok = !!r; if (r) setupState.prefs = r.preferences;
+      } else if (s === 2 && setupState.mode === "mcp") {
+        const r = await act(() => api("POST", "/api/preferences", { ai_mode: "mcp" }), " ");
+        ok = !!r;
       } else if (s === 2) {
+        await api("POST", "/api/preferences", { ai_mode: "api" }).catch(() => null);
         const body = { provider: ui.provider };
         if ($("#m1")) { body.model_fast = $("#m1").value.trim(); body.model_write = $("#m2").value.trim(); }
         if ($("#url")) body.base_url = $("#url").value.trim();
@@ -1088,13 +1131,15 @@
         if (r && ui.provider !== "demo") { btn.textContent = "Testing..."; const t = await act(() => api("POST", "/api/settings/ai/test")); ok = !!t; }
       } else if (s === 4) {
         const target = setupState.goal === "apply" ? 10 : 5;
-        const sc = readSchedule($("#schedSetup"));
-        if ($('#schedSetup input[name="schedMode"][value="auto"]').checked && !sc.run_days.length) { toast("Pick at least one day"); btn.disabled = false; return; }
-        await askNotify(sc.notify);
+        const mcp = setupState.mode === "mcp";
+        const sc = mcp ? { schedule_enabled: false } : readSchedule($("#schedSetup"));
+        if (!mcp && $('#schedSetup input[name="schedMode"][value="auto"]').checked && !sc.run_days.length) { toast("Pick at least one day"); btn.disabled = false; return; }
+        if (!mcp) await askNotify(sc.notify);
         const r = await act(() => api("POST", "/api/preferences", { goal_mode: setupState.goal, goal_target: target, ...sc }), " ");
         if (r) {
           ui.setupStep = 0;
-          await runAgent();
+          await refresh();
+          if (mcp) toast(`All set. Now ask your AI app: "${MCP_ASK}"`); else await runAgent();
           location.hash = "#/overview";
           return;
         }
@@ -1111,12 +1156,14 @@
     const a = D.agent || {};
     if (a.running) { pill.classList.add("running"); txt.textContent = `Agent running: ${a.phase || "working"}`; }
     else if (LIVE && !D.setupDone) { pill.classList.remove("running"); pill.classList.add("waiting"); txt.textContent = "Agent waiting: finish setup to start"; }
+    else if (isMcp()) { pill.classList.remove("running", "waiting"); txt.textContent = "AI-app mode: runs when you ask your AI app"; }
     else if (!D.today.scheduled) { pill.classList.remove("running"); pill.classList.add("waiting"); txt.textContent = "Agent idle. Runs when you press Run the agent now"; }
     else { pill.classList.remove("running", "waiting"); txt.textContent = `Agent idle. Next run ${D.today.nextRun}, while Seekwise is open`; }
   }
   async function runAgent() {
     const pill = $("#agentPill"), txt = $("#agentText"), btn = $("#runNow");
     if (pill.classList.contains("running")) return;
+    if (LIVE && isMcp()) { toast(`You're using your AI app. Ask it: "${MCP_ASK}"`); return; }
     if (!LIVE) {
       const phases = ["Searching the web", "Removing duplicates and filtering (no AI)", "Scoring 9 new postings with AI", "Done"];
       pill.classList.add("running"); btn.disabled = true;

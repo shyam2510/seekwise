@@ -98,6 +98,8 @@ Status: **Built** (working in the app), **Later** (agreed, not built yet), **Ope
 | 53 | MCP setup: `setup-mcp.bat` installs, checks the server and prints the block; the user pastes it via Claude's Edit config (README flowchart). Auto-editing Claude's config was dropped: the file lives in different places per install | Built |
 | 54 | Job sites to search: pick from a list or type your own (StepStone, Naukri, XING ...). Career pages are opened; job boards and typed sites are link-only. Same setting in the MCP search plan | Built |
 | 55 | Security pass: localhost-only + CSRF header, SSRF guard on job links, only http(s) links, MCP file-read limits | Built |
+| 56 | AI mode choice (API key vs AI app/MCP) in setup and Settings; MCP mode hides key fields and pauses Seekwise's schedule; runs are scheduled in the AI app | Built |
+| 57 | Fix: uploading a new resume on My profile updates facts in place instead of restarting setup | Built |
 | 41 | Make connecting email simpler than creating a Gmail app password (e.g. "Sign in with Google", read-only) | Open: discuss later |
 
 ## Open questions

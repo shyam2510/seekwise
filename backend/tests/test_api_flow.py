@@ -170,3 +170,15 @@ def test_job_sites_setting(client):
     s = client.get("/api/settings/sources").json()["job_sites"]
     assert "StepStone" in s["catalog"] and {c["name"]: c["rule"] for c in s["chosen"]}["StepStone"] == "link"
     assert client.post("/api/preferences", json={"job_sites": []}).json()["preferences"]["job_sites"] == ["Company career pages"]
+
+
+def test_ai_mode_and_new_resume_keep_settings(client):
+    client.post("/api/preferences", json={"roles": ["QA engineer"], "cities": ["Pune"], "schedule_enabled": True, "run_days": ["Mon"], "run_time": "08:00"})
+    assert client.post("/api/preferences", json={"ai_mode": "bogus"}).status_code >= 400
+    assert client.post("/api/preferences", json={"ai_mode": "mcp"}).json()["preferences"]["ai_mode"] == "mcp"
+    d = client.get("/api/dashboard").json()
+    assert d["today"]["aiMode"] == "mcp" and d["today"]["nextRun"] is None
+    r = client.post("/api/profile/resume", data={"text": "QA engineer with 5 years in Selenium, Python and Postman. Skills: Selenium, Python, Postman"})
+    assert r.status_code == 200
+    prefs = client.get("/api/preferences").json()
+    assert prefs["roles"] == ["QA engineer"] and prefs["cities"] == ["Pune"] and prefs["ai_mode"] == "mcp"

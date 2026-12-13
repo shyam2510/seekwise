@@ -43,6 +43,10 @@ def update_prefs(db: Database, body: dict[str, Any]) -> dict[str, Any]:
     for k in ("roles", "cities", "blacklist", "company_types"):
         if isinstance(prefs.get(k), str):
             prefs[k] = [x.strip() for x in prefs[k].split(",") if x.strip()]
+    if "ai_mode" in body:
+        if body["ai_mode"] not in ("api", "mcp"):
+            raise ValueError("ai_mode must be api or mcp.")
+        prefs["ai_mode"] = body["ai_mode"]
     if "job_sites" in body:
         raw = body["job_sites"] or []
         raw = [x.strip() for x in raw.split(",")] if isinstance(raw, str) else raw
@@ -69,7 +73,7 @@ DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 def is_due(prefs: dict[str, Any], last_run: str | None, now: datetime | None = None) -> bool:
     """True when the user's schedule says a run should happen now and none ran today."""
     now = now or datetime.now()
-    if not prefs.get("schedule_enabled"):
+    if not prefs.get("schedule_enabled") or prefs.get("ai_mode") == "mcp":   # MCP: the AI app starts runs, not Seekwise
         return False
     if DAYS[now.weekday()] not in (prefs.get("run_days") or []):
         return False
@@ -79,7 +83,7 @@ def is_due(prefs: dict[str, Any], last_run: str | None, now: datetime | None = N
 def next_run(prefs: dict[str, Any], last_run: str | None, now: datetime | None = None) -> datetime | None:
     """When the next automatic run will happen, or None if automatic runs are off."""
     now = now or datetime.now()
-    if not prefs.get("schedule_enabled") or not prefs.get("run_days"):
+    if not prefs.get("schedule_enabled") or not prefs.get("run_days") or prefs.get("ai_mode") == "mcp":
         return None
     hh, mm = (int(x) for x in prefs.get("run_time", "07:30").split(":"))
     for i in range(0, 8):

@@ -50,6 +50,9 @@ class Tools:
     def get_started(self) -> dict[str, Any]:
         db = self.db
         prefs = pipeline.prefs_of(db)
+        if prefs.get("ai_mode") != "mcp":            # being used from an AI app: show that on the dashboard
+            prefs = pipeline.update_prefs(db, {"ai_mode": "mcp"})
+            db.log("mcp", f"{BY} connected. The dashboard now shows AI-app mode; Seekwise's own schedule is paused.")
         n_facts = db.one("SELECT COUNT(*) n FROM profile_facts WHERE active=1")["n"]
         open_q = db.query("SELECT id, job_id, skill, question FROM resume_questions WHERE state='open' ORDER BY id")
         version = int(db.get_setting("profile_version", 0))

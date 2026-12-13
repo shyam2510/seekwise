@@ -24,3 +24,13 @@ def test_next_run_skips_days_not_chosen():
     assert next_run(p, None, SAT_0800) == datetime(2026, 12, 7, 7, 30)
     p2 = {"schedule_enabled": True, "run_days": ["Sat", "Sun"], "run_time": "07:30"}
     assert next_run(p2, "2026-12-05T07:31:00", SAT_0800) == datetime(2026, 12, 6, 7, 30)
+
+
+def test_mcp_mode_pauses_seekwise_schedule():
+    from datetime import datetime
+    from seekwise.pipeline import is_due, next_run
+    prefs = {"schedule_enabled": True, "run_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "run_time": "07:30"}
+    now = datetime(2026, 12, 14, 9, 0)
+    assert is_due(prefs, None, now) and next_run(prefs, None, now)
+    prefs["ai_mode"] = "mcp"
+    assert not is_due(prefs, None, now) and next_run(prefs, None, now) is None

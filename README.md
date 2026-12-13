@@ -96,6 +96,10 @@ Paste the `"mcpServers"` part right after the first `{` and keep the comma after
 
 If the file already has an `"mcpServers"` section, add only the `"seekwise": {...}` part inside it.
 
+### Daily runs in the MCP version
+
+In first-time setup (step 3) or Settings → Your AI, pick **"Through my AI app"**. Seekwise then hides the API key fields and pauses its own schedule, because Seekwise can't start your AI app: the AI app calls Seekwise, not the other way round. To run every day, schedule the prompt *"Use Seekwise and run my daily job search."* in your AI app's scheduled tasks (Claude Desktop has them), or just ask when you sit down. Seekwise switches to this mode by itself the first time your AI app uses it.
+
 ### Usage limits
 
 The AI work (searching, reading postings, scoring, writing) counts against your AI app's plan. A daily search reads many pages, so a free plan may run out after a run or two; Seekwise's Python filter and the per-run limit keep it as small as possible. More in [docs/MCP.md](docs/MCP.md).
