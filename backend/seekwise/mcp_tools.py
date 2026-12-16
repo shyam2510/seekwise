@@ -42,6 +42,9 @@ def grounded(claim: str, source: str, need: float = 0.75) -> bool:
     return sum(w in src for w in words) / len(words) >= need
 
 
+LIVE_CHECK_HOURS = 24   # a live check older than this must be repeated before tailoring
+
+
 class Tools:
     def __init__(self, db: Database):
         self.db = db
@@ -247,8 +250,34 @@ class Tools:
         return {"matches": rows}
 
     # ------------------------------------------------------------------ resume
+    def confirm_posting_live(self, job_id: int, live: bool, checked_url: str = "", note: str = "") -> dict[str, Any]:
+        job = self._job(job_id)
+        where = checked_url or job.get("url") or "the posting"
+        if not live:
+            self._stage(job["id"], "closed")
+            self.db.log("mcp", f"{job['title']} at {job['company']} is no longer open ({where}). Marked closed.")
+            return {"ok": True, "live": False,
+                    "next": "Tell the user this posting is closed, then suggest the next live match from list_matches. Do not tailor a resume for it."}
+        self.db.set_setting(f"live_check:{job['id']}", now_iso())
+        self.db.log("mcp", f"{BY} checked {job['title']} at {job['company']} is still open ({where}).")
+        return {"ok": True, "live": True,
+                "next": ("Tell the user the posting is live (title, company, link, posted date if shown) and ask if they want a resume for it. "
+                         "Call get_tailoring_brief only after they say yes.")}
+
+    def _checked_live(self, job_id: int) -> bool:
+        ts = self.db.get_setting(f"live_check:{job_id}")
+        try:
+            return bool(ts) and datetime.now() - datetime.fromisoformat(ts) <= timedelta(hours=LIVE_CHECK_HOURS)
+        except ValueError:
+            return False
+
     def get_tailoring_brief(self, job_id: int) -> dict[str, Any]:
         job = self._job(job_id)
+        if not self._checked_live(job["id"]):
+            raise ValueError(
+                f"First check that '{job['title']}' at {job['company']} is still open: open the company's own posting "
+                f"({job.get('url') or 'search its careers page'}) and look for an Apply button or a 'no longer accepting' notice. "
+                "Then call confirm_posting_live and tell the user before you tailor anything.")
         facts = profile.facts(self.db)
         if not facts:
             raise ValueError("No profile yet. Save the user's resume first.")

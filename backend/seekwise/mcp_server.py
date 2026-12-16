@@ -27,7 +27,7 @@ AI-sounding words, keeps LinkedIn notes under the limit and shows it all on the 
 
 Start with get_started. It tells you the next step.
 Daily routine: get_search_plan -> search the web yourself -> save_jobs -> get_jobs_to_score -> save_scores -> list_matches.
-For a job the user picks: get_tailoring_brief -> save_tailored_resume -> ask the user the questions and about flagged words
+For a job the user picks: open the company posting, check it still takes applications -> confirm_posting_live -> tell the user it is live -> get_tailoring_brief -> save_tailored_resume -> ask the user the questions and about flagged words
 -> answer_question / fix_resume_word -> export_resume when they say so.
 
 Hard rules: never invent facts about the user; never open job-board pages (LinkedIn, Naukri, Indeed, StepStone ...: use the search result only);
@@ -153,6 +153,12 @@ def build(db_path: Path | str = DB_PATH) -> Any:
         return tools.list_matches(min_score, limit)
 
     @mcp.tool()
+    def confirm_posting_live(job_id: int, live: bool, checked_url: str = "", note: str = "") -> dict:
+        """Record that you opened the company's own posting and saw whether it still takes applications.
+        Required before get_tailoring_brief. live=false marks the job closed."""
+        return tools.confirm_posting_live(job_id, live, checked_url, note)
+
+    @mcp.tool()
     def get_tailoring_brief(job_id: int) -> dict:
         """Everything needed to tailor the resume for one job: numbered facts, the job text, the country/company profile and the writing rules."""
         return tools.get_tailoring_brief(job_id)
@@ -205,7 +211,7 @@ def build(db_path: Path | str = DB_PATH) -> Any:
     @mcp.prompt()
     def tailor_resume_for(job_id: str) -> str:
         """Tailor my resume for one job."""
-        return (f"Use the Seekwise tools to tailor my resume for job {job_id}: get_tailoring_brief, write the lines only from my facts, "
+        return (f"Use the Seekwise tools to tailor my resume for job {job_id}: first open the posting and check it is still open (confirm_posting_live) and tell me, then get_tailoring_brief, write the lines only from my facts, "
                 "save_tailored_resume, then show me what was dropped, the flagged words and your questions. Wait for my answers.")
 
     return server

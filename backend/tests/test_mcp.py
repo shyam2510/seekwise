@@ -76,6 +76,9 @@ def test_full_flow_through_mcp(tmp_data):
     plan = call(m, "get_search_plan")
     assert "StepStone (stepstone)" in plan["how"] and "jobs.example.org" in plan["do_not_open"]
 
+    with pytest.raises(Exception):
+        call(m, "get_tailoring_brief", {"job_id": jid})
+    call(m, "confirm_posting_live", {"job_id": jid, "live": True})
     brief = call(m, "get_tailoring_brief", {"job_id": jid})
     assert brief["written_for"]["profile"] == "in_product" and "Do not use these words" in brief["writing_rules"]
     exp = [f for f in brief["facts"] if f["section"] == "experience"]
